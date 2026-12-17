@@ -3,11 +3,11 @@
 set -e
 
 DEVICES=("beyond0lte" "beyond1lte" "beyond2lte" "beyondx" "d1" "d1x" "d2s" "d2x" "f62")
-KERNEL_DIR="$(pwd)"
+KERNEL_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 OUT_BASE="$KERNEL_DIR/out"
 AK3_DIR="$KERNEL_DIR/AnyKernel"
 AK3_REPO="https://github.com/Lordify97/Anykernel.git"
-TOOLCHAIN_DIR="/home/jay/infinity/prebuilts/clang/host/linux-x86/clang-r584948b"
+TOOLCHAIN_DIR="${TOOLCHAIN_DIR:-/home/jay/infinity/prebuilts/clang/host/linux-x86/clang-r584948b}"
 GITHUB_REPO="git@github.com:LeDrew2017/FreeRunnerKernel.git"
 RELEASE_DIR="$KERNEL_DIR/releases"
 
@@ -18,16 +18,16 @@ export KBUILD_BUILD_USER="Lordify"
 export KBUILD_BUILD_HOST="Meow"
 
 if command -v ccache &> /dev/null; then
-    export CC="ccache clang"
+    export CC="ccache clang -Qunused-arguments"
     export CXX="ccache clang++"
     echo "🚀 Using ccache to speed up compilation."
 else
-    export CC="clang"
+    export CC="clang -Qunused-arguments"
     export CXX="clang++"
 fi
 
-USE_KSU=false
-KSU_VERSION=""
+ROOT_PROVIDER=""
+ROOT_LABEL=""
 RELEASE_TAG_VERSION=""
 
 USE_NETHUNTER=false
@@ -49,32 +49,25 @@ print_section() {
     echo -e "\n--- $1 ---"
 }
 
-# Label artifacts with the KazeSU revision actually present in this kernel.
-detect_kazesu_version() {
-    local driver_dir
-    local source_dir
-    local git_root
+configure_root_provider() {
+    local config="$1"
+    local -a options
 
-    driver_dir=$(readlink -f "$KERNEL_DIR/drivers/kernelsu")
-    if [ ! -f "$driver_dir/Kconfig" ]; then
-        echo "❌ ERROR: KazeSU is not integrated. Run its legacy setup script first."
-        return 1
-    fi
-    source_dir=$(dirname "$driver_dir")
-    git_root=$(git -C "$source_dir" rev-parse --show-toplevel 2>/dev/null) || {
-        echo "❌ ERROR: Cannot read the KazeSU checkout's Git metadata."
-        return 1
-    }
-    if [ "$git_root" != "$source_dir" ]; then
-        echo "❌ ERROR: drivers/kernelsu must point to a separate KazeSU checkout."
-        return 1
-    fi
-    if ! grep -q '^config KSU_SUSFS_DEINLINE$' "$driver_dir/Kconfig"; then
-        echo "❌ ERROR: This non-GKI tree requires the updated KazeSU legacy source."
-        return 1
-    fi
-    KSU_VERSION=$(git -C "$source_dir" describe --tags --always --dirty)
-    echo "✅ KazeSU version: $KSU_VERSION"
+    case "$ROOT_PROVIDER" in
+        stock)
+            options=(--disable KSU --disable KSU_SUSFS)
+            ;;
+        kernelsu-next)
+            options=(--enable KSU_PROVIDER_NEXT --disable KSU_PROVIDER_FINASU
+                     --enable KSU --enable KSU_MANUAL_HOOK --enable KSU_SUSFS)
+            ;;
+        finasu)
+            options=(--enable KSU_PROVIDER_FINASU --disable KSU_PROVIDER_NEXT
+                     --enable KSU --enable KPROBES --enable KSU_HOOK_SUSFS_INLINE --enable KSU_SUSFS)
+            ;;
+    esac
+
+    "$KERNEL_DIR/scripts/config" --file "$config" "${options[@]}"
 }
 
 build_device() {
@@ -82,7 +75,10 @@ build_device() {
     local kernel_version="$2"
     local release_subdir="$3"
     local defconfig="exynos9820-${device}_defconfig"
-    local out_dir="${OUT_BASE}/${device}"
+    local out_dir="${OUT_BASE}/${ROOT_PROVIDER}/${device}"
+    if [ "$USE_NETHUNTER" = true ]; then
+        out_dir="${OUT_BASE}/${ROOT_PROVIDER}-nethunter/${device}"
+    fi
     local image_path="$out_dir/arch/arm64/boot/Image"
 
     echo -e "\n🔧 Starting build for: $device"
@@ -100,17 +96,19 @@ build_device() {
         echo "✅ NetHunter config merged."
     fi
 
-    # Apply the selected root mode after fragments so stock artifacts contain no KSU.
-    if [ "$USE_KSU" = true ]; then
-        "$KERNEL_DIR/scripts/config" --file "$out_dir/.config" \
-            --enable KSU --enable KSU_MANUAL_HOOK \
-            --disable KSU_TRACEPOINT_HOOK --disable KSU_TAMPER_SYSCALL_TABLE \
-            --disable KSU_SUSFS_INLINE_HOOK
-    else
-        "$KERNEL_DIR/scripts/config" --file "$out_dir/.config" --disable KSU
+    configure_root_provider "$out_dir/.config"
+    if grep -qx 'CONFIG_LLVM_POLLY=y' "$out_dir/.config" &&
+        ! clang --target=aarch64-linux-gnu -mllvm -polly -x c -c /dev/null -o /dev/null 2>/dev/null; then
+        echo "This Clang build lacks Polly. Building without that optimization."
+        "$KERNEL_DIR/scripts/config" --file "$out_dir/.config" --disable LLVM_POLLY
     fi
-
     make -C "$KERNEL_DIR" O="$out_dir" olddefconfig LLVM=1 CC="$CC"
+
+    if [ "$ROOT_PROVIDER" != stock ] &&
+        ! grep -qx 'CONFIG_KSU_SUSFS=y' "$out_dir/.config"; then
+        echo "SUSFS could not be enabled for $ROOT_LABEL on $device." >&2
+        return 1
+    fi
 
     local build_start=$(date +%s)
     make -C "$KERNEL_DIR" O="$out_dir" -j"$(nproc)" LLVM=1 CC="$CC"
@@ -142,9 +140,8 @@ package_kernel() {
 
     local version_suffix=""
 
-    # Add KazeSU version to suffix if enabled
-    if [ "$USE_KSU" = true ] && [[ -n "$KSU_VERSION" ]]; then
-        version_suffix="-KazeSU-${KSU_VERSION}"
+    if [ "$ROOT_PROVIDER" != stock ]; then
+        version_suffix="-$ROOT_LABEL"
     fi
 
     # Add NetHunter to suffix if enabled
@@ -174,15 +171,9 @@ build_selected_devices() {
 
     print_header "🚀 Building selected devices: ${selected_devices[*]}"
 
-    local release_subdir="$RELEASE_DIR"
-    if [ "$USE_KSU" = true ] && [ "$USE_NETHUNTER" = true ]; then
-        release_subdir="$RELEASE_DIR/kazesu-nethunter"
-    elif [ "$USE_KSU" = true ]; then
-        release_subdir="$RELEASE_DIR/kazesu"
-    elif [ "$USE_NETHUNTER" = true ]; then
-        release_subdir="$RELEASE_DIR/nethunter"
-    else
-        release_subdir="$RELEASE_DIR/stock"
+    local release_subdir="$RELEASE_DIR/$ROOT_PROVIDER"
+    if [ "$USE_NETHUNTER" = true ]; then
+        release_subdir="$release_subdir-nethunter"
     fi
     mkdir -p "$release_subdir"
 
@@ -227,8 +218,9 @@ create_github_release() {
     echo "Select which builds to release:"
     echo "  1) All builds in releases folder"
     echo "  2) Only Stock builds (releases/stock)"
-    echo "  3) Only KazeSU builds (releases/kazesu)"
-    read -p "Select option (1-3) [default: 1]: " release_choice
+    echo "  3) Only KernelSU-Next builds (releases/kernelsu-next)"
+    echo "  4) Only FinaSU builds (releases/finasu)"
+    read -p "Select option (1-4) [default: 1]: " release_choice
 
     local zip_files=()
     case "$release_choice" in
@@ -242,14 +234,17 @@ create_github_release() {
                 echo "⚠️ Stock folder not found."
             fi
             ;;
-        3)
-            if [ -d "$RELEASE_DIR/kazesu" ]; then
+        3|4)
+            local provider=kernelsu-next
+            if [ "$release_choice" = 4 ]; then
+                provider=finasu
+            fi
+            if [ -d "$RELEASE_DIR/$provider" ]; then
                 while IFS= read -r -d '' file; do
                     zip_files+=("$file")
-                done < <(find "$RELEASE_DIR/kazesu" -name "*.zip" -print0)
-                echo "✔ Selected: KazeSU builds only"
+                done < <(find "$RELEASE_DIR/$provider" -name "*.zip" -print0)
             else
-                echo "⚠️ KazeSU folder not found."
+                echo "$provider release folder not found."
             fi
             ;;
         1|"")
@@ -301,45 +296,44 @@ create_github_release() {
 }
 
 get_build_type_selection() {
-    print_section "Build Type Selection"
-    echo "Build options:"
-    echo "  1) Stock"
-    echo "  2) KazeSU"
-    echo "  3) KazeSU + NetHunter"
-    read -p "Select option (1-3) [default: 1]: " build_choice
+    local build_choice
 
-    build_choice=${build_choice:-1}
-
-    case "$build_choice" in
-        1)
-            echo "✔ Selected: Stock kernel"
-            USE_KSU=false
-            USE_NETHUNTER=false
-            ;;
-        2)
-            echo "✔ Selected: KazeSU kernel"
-            USE_KSU=true
-            USE_NETHUNTER=false
-            detect_kazesu_version
-            echo "📌 KazeSU Version: $KSU_VERSION"
-            ;;
-        3)
-            echo "✔ Selected: KazeSU + NetHunter kernel"
-            USE_KSU=true
-            USE_NETHUNTER=true
-            if [ ! -f "$NETHUNTER_CONFIG" ]; then
-                echo "❌ ERROR: nethunter.config not found at $NETHUNTER_CONFIG"
-                exit 1
-            fi
-            detect_kazesu_version
-            echo "📌 KazeSU Version: $KSU_VERSION"
+    case "${KSU_NEXT:-n}:${FINA_SU:-n}" in
+        y:n) ROOT_PROVIDER=kernelsu-next ;;
+        n:y) ROOT_PROVIDER=finasu ;;
+        n:n) ;;
+        y:y)
+            echo "Set only one of KSU_NEXT=y and FINA_SU=y." >&2
+            return 1
             ;;
         *)
-            echo "❌ Invalid selection. Using stock kernel."
-            USE_KSU=false
-            USE_NETHUNTER=false
+            echo "KSU_NEXT and FINA_SU accept y or n." >&2
+            return 1
             ;;
     esac
+    if [ -z "$ROOT_PROVIDER" ]; then
+        print_section "Build Type Selection"
+        echo "  1) Stock"
+        echo "  2) KernelSU-Next Legacy"
+        echo "  3) FinaSU"
+        echo "  4) KernelSU-Next Legacy + NetHunter"
+        echo "  5) FinaSU + NetHunter"
+        read -rp "Select option (1-5) [default: 1]: " build_choice
+        case "${build_choice:-1}" in
+            2) ROOT_PROVIDER=kernelsu-next ;;
+            3) ROOT_PROVIDER=finasu ;;
+            4) ROOT_PROVIDER=kernelsu-next; USE_NETHUNTER=true ;;
+            5) ROOT_PROVIDER=finasu; USE_NETHUNTER=true ;;
+            *) ROOT_PROVIDER=stock ;;
+        esac
+    fi
+
+    case "$ROOT_PROVIDER" in
+        stock) ROOT_LABEL=Stock ;;
+        kernelsu-next) ROOT_LABEL=KernelSU-Next ;;
+        finasu) ROOT_LABEL=FinaSU ;;
+    esac
+    echo "Selected $ROOT_LABEL"
 }
 
 get_device_selection() {
@@ -393,15 +387,19 @@ get_device_selection() {
 
 
 main() {
-    if [[ "$1" == "--clean" ]]; then
+    if [[ "${1:-}" == "--help" ]]; then
+        echo "Usage: KSU_NEXT=y ./build.sh"
+        echo "       FINA_SU=y ./build.sh"
+        echo "Without either flag, select a build type in the menu."
+        return
+    fi
+    if [[ "${1:-}" == "--clean" ]]; then
         perform_clean
         exit 0
     fi
 
-    if [ ! -x "$TOOLCHAIN_DIR/bin/clang" ]; then
-        echo "❌ ERROR: Infinity prebuilt Clang not found at $TOOLCHAIN_DIR/bin/clang"
-        exit 1
-    fi
+    cd "$KERNEL_DIR"
+    get_build_type_selection
 
     for cmd in git zip gh clang clang++; do
         if ! command -v "$cmd" &> /dev/null; then
@@ -410,8 +408,12 @@ main() {
         fi
     done
 
-    echo "🔧 Using Infinity prebuilt Clang: $(command -v clang)"
+    echo "Using Clang at $(command -v clang)"
     clang --version
+    if clang --target=aarch64-linux-gnu -Werror=unknown-warning-option \
+        -Wno-unused-but-set-global -x c -c /dev/null -o /dev/null 2>/dev/null; then
+        export KCFLAGS="${KCFLAGS:+$KCFLAGS }-Wno-unused-but-set-global"
+    fi
 
     if [ ! -d "$AK3_DIR" ]; then
         echo "AnyKernel directory not found. Cloning from repository..."
@@ -419,8 +421,6 @@ main() {
     fi
 
     mkdir -p "$RELEASE_DIR"
-
-    get_build_type_selection
 
     local device_selection=$(get_device_selection)
     local selected_devices=()
