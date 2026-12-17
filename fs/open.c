@@ -372,10 +372,12 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
  * switching the fsuid/fsgid around to the real ones.
  */
 #ifdef CONFIG_KSU_SUSFS
-extern struct static_key_true ksu_su_compat_enabled;
-extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
 extern int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode,
 				int *flags);
+#elif defined(CONFIG_KSU_MANUAL_HOOK)
+extern int ksu_handle_faccessat(int *dfd, const char __user **filename, int *mode, int *flags);
+#endif
 extern int filename_lookup(int dfd, struct filename *name, unsigned flags,
 			   struct path *path, struct path *root);
 #endif
@@ -434,17 +436,15 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
 	old_cred = override_creds(override_cred);
 retry:
 #ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_KSU_MANUAL_HOOK
+	if (!susfs_is_current_proc_no_su())
+		ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
+#endif
 	fname = getname_flags(filename, lookup_flags, NULL);
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+	ksu_handle_faccessat(&dfd, &fname, &mode, NULL);
+#endif
 
-	if (likely(susfs_is_current_proc_no_su()))
-		goto orig_flow;
-
-	if (static_branch_likely(&ksu_su_compat_enabled)) {
-		if (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
-			ksu_handle_faccessat(&dfd, &fname, &mode, NULL);
-	}
-
-orig_flow:
 	res = filename_lookup(dfd, fname, lookup_flags, &path, NULL);
 	// no putname(fname) here as filename_lookup() has it done for us already;
 #else

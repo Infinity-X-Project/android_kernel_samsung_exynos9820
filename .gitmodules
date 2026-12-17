@@ -1,4 +1,0 @@
-[submodule "KazeSU"]
-	path = KernelSU
-	url = git@github.com:LeDrew2017/KazeSU.git
-	branch = legacy

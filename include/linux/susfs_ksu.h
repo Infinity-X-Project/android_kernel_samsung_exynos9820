@@ -5,12 +5,14 @@
 #include <linux/types.h>
 
 struct cred;
-struct file;
-struct page;
+struct filename;
 
-/* Native BakaSU APIs; keep the submodule's sources unmodified. */
 #ifdef CONFIG_KSU
-int ksu_handle_sys_read(unsigned int fd, char __user **buf, size_t *count);
+void ksu_handle_sys_read(unsigned int fd);
+int ksu_handle_execveat(int *fd, struct filename **filename, void *argv,
+		       void *envp, int *flags);
+int ksu_handle_input_handle_event(unsigned int *type, unsigned int *code,
+				 int *value);
 #endif
 
 #ifdef CONFIG_KSU_SUSFS
@@ -20,9 +22,5 @@ bool susfs_is_current_ksu_domain(void);
 int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
 			  void __user **arg);
 
-/*
- * SELinux hide: BakaSU hooks selinuxfs and setprocattr itself on 4.14
- * (its "auto" mode), so the kernel has no SELinux hide hooks of its own.
- */
 #endif
 #endif

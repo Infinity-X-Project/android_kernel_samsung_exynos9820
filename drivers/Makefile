@@ -241,4 +241,8 @@ obj-$(CONFIG_SEC_EXT)		+= samsung/
 
 # SPU signature verify
 obj-$(CONFIG_SPU_VERIFY) += spu_verify/
-obj-$(CONFIG_KSU) += kernelsu/
+ifeq ($(CONFIG_KSU_PROVIDER_NEXT),y)
+obj-$(CONFIG_KSU) += kernelsu-next/
+else ifeq ($(CONFIG_KSU_PROVIDER_FINASU),y)
+obj-$(CONFIG_KSU) += finasu/
+endif

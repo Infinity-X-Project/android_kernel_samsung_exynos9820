@@ -249,5 +249,25 @@ source "drivers/vibrator/Kconfig"
 
 source "drivers/spu_verify/Kconfig"
 
-source "drivers/kernelsu/Kconfig"
+choice
+	prompt "Android root provider"
+	default KSU_PROVIDER_NEXT
+
+config KSU_PROVIDER_NEXT
+	bool "KernelSU-Next Legacy"
+
+config KSU_PROVIDER_FINASU
+	bool "FinaSU"
+
+endchoice
+
+if KSU_PROVIDER_NEXT
+source "drivers/kernelsu-next/Kconfig"
+endif
+
+if KSU_PROVIDER_FINASU
+source "drivers/finasu/Kconfig"
+endif
+
+source "fs/susfs.Kconfig"
 endmenu

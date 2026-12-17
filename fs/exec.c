@@ -2015,11 +2015,10 @@ static int exec_binprm(struct linux_binprm *bprm)
 /*
  * sys_execve() executes a new program.
  */
-#ifdef CONFIG_KSU_SUSFS
-extern struct static_key_true ksu_su_compat_enabled;
-extern struct static_key_true susfs_is_sdcard_android_data_not_decrypted;
-extern int ksu_handle_execveat(int *fd, struct filename **filename_ptr, void *argv,
-			void *envp, int *flags);
+#include <linux/susfs_ksu.h>
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+void finasu_setup_preinit_file(struct filename **filename, struct user_arg_ptr *argv);
+int finasu_finish_preinit(struct filename **filename, int *result);
 extern int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv,
 				void *envp, int *flags);
 extern int ksu_handle_post_execveat_sucompat(int *fd, struct filename **filename_ptr, void *argv,
@@ -2035,25 +2034,23 @@ static int __do_execve_file(int fd, struct filename *filename,
 	struct files_struct *displaced;
 	int retval;
 
-#ifdef CONFIG_KSU_SUSFS
-	bool is_su_session = false;
-#endif // #ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+	bool is_su_session;
+#endif
 
 	if (IS_ERR(filename))
 		return PTR_ERR(filename);
 	pathbuf = NULL;
 	bprm = NULL;
 	displaced = NULL;
-#ifdef CONFIG_KSU_SUSFS
-	if (!filename || likely(susfs_is_current_proc_no_su()))
-		goto orig_flow;
-	if (static_branch_likely(&ksu_su_compat_enabled)) {
-		if (static_branch_unlikely(&susfs_is_sdcard_android_data_not_decrypted))
-			is_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
-		else
-			is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
-	}
-orig_flow:
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+	if (current->pid == 1)
+		is_su_session = !ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
+	else
+		is_su_session = !ksu_handle_execveat_sucompat(&fd, &filename, &argv, &envp, &flags);
+#elif defined(CONFIG_KSU_MANUAL_HOOK)
+	if (filename)
+		ksu_handle_execveat(&fd, &filename, &argv, &envp, &flags);
 #endif
 	
 	/*
@@ -2180,7 +2177,7 @@ orig_flow:
 	if (retval < 0)
 		goto out;
 
-#ifdef CONFIG_KSU_SUSFS
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
 	if (unlikely(is_su_session))
 		(void)ksu_handle_post_execveat_sucompat(&fd, &filename, &argv, &envp, &flags, &retval);
 #endif // #ifdef CONFIG_KSU_SUSFS
@@ -2228,6 +2225,24 @@ static int do_execveat_common(int fd, struct filename *filename,
 			      struct user_arg_ptr envp,
 			      int flags)
 {
+#ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+	if (current->pid == 1) {
+		struct filename *preinit = filename;
+
+		finasu_setup_preinit_file(&preinit, &argv);
+		if (preinit != filename) {
+			int ret;
+
+			/* Keep the wrapper's reference until it restores the original. */
+			preinit->refcnt++;
+			ret = __do_execve_file(fd, preinit, argv, envp, flags, NULL);
+			if (!finasu_finish_preinit(&preinit, &ret)) {
+				putname(filename);
+				return ret;
+			}
+		}
+	}
+#endif
 	return __do_execve_file(fd, filename, argv, envp, flags, NULL);
 }
 
