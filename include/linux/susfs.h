@@ -16,12 +16,8 @@
 #define putname_safe(name) (IS_ERR(name) ? NULL : putname(name))
 #endif
 
-#define SUSFS_VERSION "v2.4.0"
-#if LINUX_VERSION_CODE < KERNEL_VERSION(5,0,0)
+#define SUSFS_VERSION "v2.5.0"
 #define SUSFS_VARIANT "NON-GKI"
-#else
-#define SUSFS_VARIANT "GKI"
-#endif
 
 /********/
 /* ENUM */
@@ -48,7 +44,6 @@ struct st_susfs_sus_path {
 
 struct st_susfs_sus_path_list {
 	struct list_head                        list;
-	struct st_susfs_sus_path                info;
 	char                                    target_pathname[SUSFS_MAX_LEN_PATHNAME];
 };
 
@@ -263,6 +258,9 @@ void susfs_show_version(void __user **user_info);
 void susfs_start_sdcard_monitor_fn(void);
 
 /* susfs_init */
+int susfs_handle_sys_reboot(int magic1, int magic2, unsigned int cmd,
+			   void __user **arg);
+void susfs_on_packages_changed(void);
 void susfs_init(void);
 
 #endif

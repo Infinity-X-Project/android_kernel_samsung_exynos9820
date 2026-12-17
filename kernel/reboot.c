@@ -310,7 +310,12 @@ SYSCALL_DEFINE4(reboot, int, magic1, int, magic2, unsigned int, cmd,
 	int ret = 0;
 
 #ifdef CONFIG_KSU_SUSFS
-	/* SUSFS inline hook: KernelSU and SUSFS commands. */
+	if (system_state == SYSTEM_RUNNING &&
+	    (u32)magic1 == SUSFS_KSU_INSTALL_MAGIC1 &&
+	    (u32)magic2 == SUSFS_MAGIC)
+		return susfs_handle_sys_reboot(magic1, magic2, cmd, &arg);
+
+	/* KernelSU manager transport. */
 	if (system_state == SYSTEM_RUNNING &&
 	    (u32)magic1 == SUSFS_KSU_INSTALL_MAGIC1)
 		return ksu_handle_sys_reboot(magic1, magic2, cmd, &arg);
