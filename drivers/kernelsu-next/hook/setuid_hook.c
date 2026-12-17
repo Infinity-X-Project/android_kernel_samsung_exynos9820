@@ -1,3 +1,5 @@
+#include <linux/susfs_ksu.h>
+#include <linux/susfs_def.h>
 #include <linux/compiler.h>
 #include <linux/version.h>
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0)
@@ -25,6 +27,7 @@
 #include "hook/hook_manager.h"
 #include "feature/kernel_umount.h"
 #include "compat/kernel_compat.h"
+#include "selinux/selinux.h"
 
 int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
 {
@@ -68,6 +71,12 @@ int ksu_handle_setresuid(uid_t old_uid, uid_t new_uid)
 		ksu_clear_task_tracepoint_flag_if_needed(current);
 #endif
     }
+
+#ifdef CONFIG_KSU_SUSFS
+    if (is_zygote(current_cred()) && new_uid >= 10000 &&
+        (ksu_uid_should_umount(new_uid) || is_isolated_process(new_uid)))
+        susfs_set_current_proc_umounted();
+#endif
 
     // Handle kernel umount
     ksu_handle_umount(old_uid, new_uid);

@@ -641,6 +641,25 @@ void ksu_handle_sys_read(unsigned int fd)
     fput(file);
 }
 
+#ifdef CONFIG_KSU_MANUAL_HOOK
+void ksu_handle_vfs_fstat(int fd, loff_t *size)
+{
+	struct file *file;
+
+	if (!ksu_init_rc_hook || !is_init(current_cred()))
+		return;
+
+	file = fget(fd);
+	if (!file)
+		return;
+	if (is_init_rc(file)) {
+		load_module_rc_once();
+		*size += ksu_rc_len + module_rc_len;
+	}
+	fput(file);
+}
+#endif
+
 static unsigned int volumedown_pressed_count = 0;
 
 static bool is_volumedown_enough(unsigned int count)

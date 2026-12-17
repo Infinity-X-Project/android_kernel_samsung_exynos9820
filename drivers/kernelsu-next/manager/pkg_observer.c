@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
+#include <linux/susfs.h>
 #include <linux/module.h>
 #include <linux/fs.h>
 #include <linux/namei.h>
@@ -42,6 +43,9 @@ static void ksu_track_throne_tw_func(struct callback_head *cb)
 	if (current->flags & PF_EXITING)
 		return;
 	track_throne(false);
+#ifdef CONFIG_KSU_SUSFS
+	susfs_on_packages_changed();
+#endif
 }
 
 static void ksu_defer_track_throne(void)

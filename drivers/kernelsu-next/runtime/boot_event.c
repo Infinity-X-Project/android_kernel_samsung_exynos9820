@@ -1,3 +1,4 @@
+#include <linux/susfs.h>
 #include <linux/err.h>
 #include <linux/fs.h>
 #include <linux/namei.h>
@@ -72,6 +73,9 @@ void on_post_fs_data(void)
 	// sanity check, this may influence the performance
 	ksu_stop_input_hook_runtime();
 	ksu_selinux_hide_handle_post_fs_data();
+#ifdef CONFIG_KSU_SUSFS
+	susfs_start_sdcard_monitor_fn();
+#endif
 }
 
 extern void ext4_unregister_sysfs(struct super_block *sb);

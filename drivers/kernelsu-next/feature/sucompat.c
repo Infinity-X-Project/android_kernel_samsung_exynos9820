@@ -233,40 +233,35 @@ long ksu_handle_execveat_sucompat_user(const char __user **filename_user, int or
 }
 
 int ksu_handle_execveat_sucompat(int *fd, struct filename **filename_ptr,
-				 void *__never_use_argv, void *__never_use_envp,
-				 int *__never_use_flags)
+				void *argv, void *envp, int *flags)
 {
-	struct filename *filename;
-	const char su[] = SU_PATH;
-	static const char ksud_path[] = KSUD_PATH;
-	struct ksu_sulog_pending_event *pending_root = NULL;
-	const char *const *sucompat_argv = (const char *const *)__never_use_argv;
+	struct ksu_sulog_pending_event *pending;
+	struct filename *filename, *replacement;
+	int ret;
 
-	if (unlikely(!filename_ptr))
-		return 0;
-
-	if (!ksu_su_compat_enabled)
-		return 0;
-
-	if (!ksu_is_allow_uid_for_current(current_uid().val))
+	if (!filename_ptr || IS_ERR_OR_NULL(*filename_ptr))
 		return 0;
 
 	filename = *filename_ptr;
-	if (IS_ERR(filename))
+	if (!ksu_su_compat_enabled || strcmp(filename->name, SU_PATH) ||
+	    !ksu_is_allow_uid_for_current(current_uid().val))
 		return 0;
 
-	if (likely(memcmp(filename->name, su, sizeof(su))))
-		return 0;
+	replacement = getname_kernel(KSUD_PATH);
+	if (IS_ERR(replacement))
+		return PTR_ERR(replacement);
 
-	pr_info("do_execveat_common su found\n");
+	/* The inline hook passes a user_arg_ptr, not a kernel argv array. */
+	pending = ksu_sulog_capture_root_execve_kern(filename->name, NULL, GFP_KERNEL);
+	ret = escape_with_root_profile();
+	ksu_sulog_emit_pending(pending, ret, GFP_KERNEL);
+	if (ret) {
+		putname(replacement);
+		return ret;
+	}
 
-	pending_root = ksu_sulog_capture_root_execve_kern(filename->name, sucompat_argv, GFP_KERNEL);
-
-	memcpy((void *)filename->name, ksud_path, sizeof(ksud_path));
-
-	escape_with_root_profile();
-	ksu_sulog_emit_pending(pending_root, 0, GFP_KERNEL);
-
+	putname(filename);
+	*filename_ptr = replacement;
 	return 0;
 }
 
