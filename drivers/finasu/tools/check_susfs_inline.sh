@@ -52,18 +52,14 @@ require_hook drivers/input/input.c ksu_handle_input_handle_event
 require_hook fs/exec.c ksu_handle_execveat
 require_hook fs/exec.c ksu_handle_execveat_sucompat
 require_hook fs/exec.c ksu_handle_post_execveat_sucompat
-require_hook fs/exec.c ksu_setup_preinit_file
-require_hook fs/exec.c ksu_preinit_handle_post_execveat
+require_hook fs/exec.c finasu_setup_preinit_file
+require_hook fs/exec.c finasu_finish_preinit
 require_hook fs/open.c ksu_handle_faccessat
 require_hook fs/read_write.c ksu_handle_sys_read
 require_hook fs/stat.c ksu_handle_stat
 require_hook fs/stat.c ksu_handle_vfs_fstat
 require_hook kernel/reboot.c ksu_handle_sys_reboot
 require_hook kernel/sys.c ksu_handle_setresuid
-
-for file in drivers/input/input.c fs/exec.c fs/open.c fs/read_write.c fs/stat.c kernel/reboot.c kernel/sys.c; do
-    reject_hook "$file" CONFIG_KSU_MANUAL_HOOK
-done
 
 reject_hook fs/read_write.c ksu_vfs_read_hook
 reject_hook drivers/input/input.c ksu_input_hook

@@ -1,3 +1,5 @@
+#include "legacy_compat.h"
+#include <linux/sched/task.h>
 #include <linux/compiler.h>
 #include <linux/cred.h>
 #include <linux/errno.h>

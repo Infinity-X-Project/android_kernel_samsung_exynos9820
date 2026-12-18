@@ -79,6 +79,14 @@ static bool has_call_to_spin_lock = false;
 
 static void disable_seccomp(void)
 {
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0)
+    spin_lock_irq(&current->sighand->siglock);
+    clear_thread_flag(TIF_SECCOMP);
+    put_seccomp_filter(current);
+    current->seccomp.mode = 0;
+    current->seccomp.filter = NULL;
+    spin_unlock_irq(&current->sighand->siglock);
+#else
     struct task_struct *fake;
 
     fake = kmalloc(sizeof(*fake), GFP_KERNEL);
@@ -120,6 +128,7 @@ static void disable_seccomp(void)
 
     seccomp_filter_release(fake);
     kfree(fake);
+#endif
 }
 
 int escape_with_root_profile(void)

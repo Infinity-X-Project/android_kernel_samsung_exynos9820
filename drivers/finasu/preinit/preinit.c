@@ -12,7 +12,9 @@
 
 #include "klog.h" // IWYU pragma: keep
 #include "util.h"
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
 #include "hook/syscall_hook.h"
+#endif
 #include "preinit/preinit.h"
 #include "runtime/ksud.h"
 
@@ -185,6 +187,7 @@ int ksu_preinit_handle_post_execveat(int *fd, struct filename **filename_ptr, vo
 #endif
 }
 
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
 bool ksu_preinit_handle_execve(const char __user **filename_user, const char __user *const __user *argv_user,
                                int orig_nr, struct pt_regs *regs, long *ret)
 {
@@ -250,3 +253,5 @@ bool ksu_preinit_handle_execve(const char __user **filename_user, const char __u
     }
     return true;
 }
+
+#endif

@@ -33,6 +33,16 @@ void ksu_handle_init_rc_read(unsigned int fd);
 void ksu_handle_init_rc_fstat(int fd, loff_t *size);
 
 #ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
+void finasu_setup_preinit_file(struct filename **filename, struct user_arg_ptr *argv)
+{
+    ksu_setup_preinit_file(filename, argv);
+}
+
+int finasu_finish_preinit(struct filename **filename, int *result)
+{
+    return ksu_preinit_handle_post_execveat(NULL, filename, NULL, NULL, NULL, result, NULL);
+}
+
 static bool inline_filename_valid(struct filename **filename_ptr)
 {
     return filename_ptr && *filename_ptr && !IS_ERR(*filename_ptr) && (*filename_ptr)->name;
@@ -235,77 +245,5 @@ int ksu_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __user 
 #endif
     }
 
-    if (magic2 != SUSFS_MAGIC || current_uid().val != 0)
-        return -EINVAL;
-
-    switch (cmd) {
-#ifdef CONFIG_KSU_SUSFS_SUS_PATH
-    case CMD_SUSFS_ADD_SUS_PATH:
-        susfs_add_sus_path(arg);
-        return 0;
-    case CMD_SUSFS_ADD_SUS_PATH_LOOP:
-        susfs_add_sus_path_loop(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-    case CMD_SUSFS_HIDE_SUS_MNTS_FOR_NON_SU_PROCS:
-        susfs_set_hide_sus_mnts_for_non_su_procs(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-    case CMD_SUSFS_ADD_SUS_KSTAT:
-        susfs_add_sus_kstat(arg);
-        return 0;
-    case CMD_SUSFS_ADD_SUS_KSTAT_STATICALLY:
-        susfs_add_sus_kstat(arg);
-        return 0;
-    case CMD_SUSFS_UPDATE_SUS_KSTAT:
-        susfs_update_sus_kstat(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_SPOOF_UNAME
-    case CMD_SUSFS_SET_UNAME:
-        susfs_set_uname(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_ENABLE_LOG
-    case CMD_SUSFS_ENABLE_LOG:
-        susfs_enable_log(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG
-    case CMD_SUSFS_SET_CMDLINE_OR_BOOTCONFIG:
-        susfs_set_cmdline_or_bootconfig(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-    case CMD_SUSFS_ADD_OPEN_REDIRECT:
-        susfs_add_open_redirect(arg);
-        return 0;
-#endif
-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-    case CMD_SUSFS_ADD_SUS_MAP:
-        susfs_add_sus_map(arg);
-        return 0;
-#endif
-#ifdef CMD_SUSFS_SET_PRIORITY_UID_FILTER
-    case CMD_SUSFS_SET_PRIORITY_UID_FILTER:
-        susfs_set_priority_uid_filter(arg);
-        return 0;
-#endif
-    case CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING:
-        susfs_set_avc_log_spoofing(arg);
-        return 0;
-    case CMD_SUSFS_SHOW_ENABLED_FEATURES:
-        susfs_get_enabled_features(arg);
-        return 0;
-    case CMD_SUSFS_SHOW_VARIANT:
-        susfs_show_variant(arg);
-        return 0;
-    case CMD_SUSFS_SHOW_VERSION:
-        susfs_show_version(arg);
-        return 0;
-    default:
-        return -EINVAL;
-    }
+    return susfs_handle_sys_reboot(magic1, magic2, cmd, arg);
 }

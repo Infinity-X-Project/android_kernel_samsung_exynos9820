@@ -15,7 +15,6 @@
 #include "policy/app_profile.h"
 #include "policy/feature.h"
 #include "feature/module_blacklist.h"
-#include "feature/netisolate.h"
 #include "feature/shell_su_adb_only.h"
 #include "klog.h" // IWYU pragma: keep
 #include "manager/dynamic_manager.h"
@@ -33,12 +32,9 @@
 #include "ksu.h"
 #include "infra/file_wrapper.h"
 #include "selinux/selinux.h"
-#include "hook/syscall_hook.h"
 #ifdef __aarch64__
-#include "hook/init_module_filter.h"
 #endif
 #include "feature/adb_root.h"
-#include "feature/selinux_hide.h"
 #include "feature/avc_spoof.h"
 #include "feature/uts_view.h"
 #include "feature/mount_view_filter.h"
@@ -167,13 +163,7 @@ int __init kernelsu_init(void)
 
     ksu_init_symbol_resolver();
 #ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
-    ret = ksu_syscall_table_init();
-    if (ret) {
-        pr_warn("SUSFS inline: sys_call_table unavailable: %d\n", ret);
-        ksu_hook_backend_ready = false;
-    } else {
-        ksu_hook_backend_ready = true;
-    }
+    ksu_hook_backend_ready = true;
 #else
     ret = ksu_syscall_hook_init();
     if (ret) {
@@ -187,20 +177,14 @@ int __init kernelsu_init(void)
     ksu_sulog_init();
     ksu_adb_root_init();
     ksu_lsm_hook_init();
-    ksu_selinux_hide_init();
     ksu_shell_su_adb_only_init();
     ksu_avc_spoof_init();
     ksu_mvf_init();
     if (ksu_uts_view_init())
         pr_info("uts_view: feature unavailable\n");
-    if (ksu_netisolate_init())
-        pr_info("netisolate: feature unavailable\n");
 
     ksu_supercalls_init();
     ksu_app_profile_init();
-#ifdef __aarch64__
-    ksu_init_module_filter_init();
-#endif
 
     if (ksu_late_loaded) {
         pr_info("late load mode, skipping kprobe hooks\n");
@@ -280,16 +264,10 @@ int __init kernelsu_init(void)
 
 void __exit kernelsu_exit(void)
 {
-    ksu_netisolate_exit();
-
     // Phase 1: Stop all hooks first to prevent new callbacks
-#ifdef __aarch64__
-    ksu_init_module_filter_exit();
-#endif
 #ifdef CONFIG_KSU_HOOK_SUSFS_INLINE
     ksu_sucompat_exit();
     ksu_setuid_hook_exit();
-    ksu_syscall_hook_exit();
 #else
     ksu_syscall_hook_manager_exit();
 #endif
@@ -317,7 +295,6 @@ void __exit kernelsu_exit(void)
     ksu_allowlist_exit();
 
     ksu_shell_su_adb_only_exit();
-    ksu_selinux_hide_exit();
     ksu_mvf_exit();
     ksu_lsm_hook_exit();
     ksu_adb_root_exit();
@@ -342,6 +319,6 @@ MODULE_DESCRIPTION("Android KernelSU");
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
 MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
 MODULE_IMPORT_NS("ANDROID_GKI_VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
-#else
+#elif defined(MODULE_IMPORT_NS)
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
 #endif

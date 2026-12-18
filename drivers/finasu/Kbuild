@@ -1,4 +1,11 @@
+ifneq ($(CONFIG_KSU_HOOK_SUSFS_INLINE),y)
+$(error Exynos 4.14 FinaSU requires the built-in SUSFS hook backend)
+endif
+
 kernelsu-objs := core/init.o
+kernelsu-objs += infra/legacy_compat.o
+
+ccflags-y += -DKSU_COMPAT_USE_SELINUX_STATE
 
 ifeq ($(CONFIG_KSU),y)
 ifneq ($(CONFIG_KALLSYMS_ALL),y)
@@ -8,7 +15,6 @@ endif
 
 kernelsu-objs += feature/kernel_umount.o
 kernelsu-objs += feature/module_blacklist.o
-kernelsu-objs += feature/netisolate.o
 kernelsu-objs += feature/sulog.o
 kernelsu-objs += feature/sucompat.o
 kernelsu-objs += feature/uts_view.o
@@ -21,9 +27,7 @@ kernelsu-objs += hook/syscall_hook_manager.o
 endif
 kernelsu-objs += hook/tp_marker.o
 ifeq ($(CONFIG_ARM64),y)
-kernelsu-objs += hook/init_module_filter.o
 kernelsu-objs += hook/arm64/patch_memory.o
-kernelsu-objs += hook/arm64/syscall_hook.o
 else ifeq ($(CONFIG_X86_64),y)
 kernelsu-objs += hook/x86_64/patch_memory.o
 kernelsu-objs += hook/x86_64/syscall_hook.o
@@ -68,7 +72,6 @@ kernelsu-objs += supercall/supercall.o
 
 kernelsu-objs += feature/adb_root.o
 
-kernelsu-objs += feature/selinux_hide.o
 kernelsu-objs += feature/shell_su_adb_only.o
 kernelsu-objs += feature/avc_spoof.o
 kernelsu-objs += feature/mount_view_filter.o
@@ -241,8 +244,8 @@ KSU_VERSION_FULL := v$(if $(KSU_VERSION_TAG),$(KSU_VERSION_TAG),unknown)-$(KSU_V
 else
 # If there is no .git directory, use default version
 $(warning "KSU_GIT_VERSION not defined! It is better to make KernelSU a git repository!")
-ccflags-y += -DKSU_VERSION=16
-KSU_VERSION_FULL := v0.0.0-00000000@unknown
+ccflags-y += -DKSU_VERSION=33434
+KSU_VERSION_FULL := v2.0.6-2021267c@master
 endif
 
 $(info -- KernelSU version full: $(KSU_VERSION_FULL))

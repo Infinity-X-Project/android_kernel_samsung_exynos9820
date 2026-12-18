@@ -14,6 +14,8 @@
 #include "arch.h"
 #include "avc.h"
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
+
 #if defined(__aarch64__)
 #define KSU_SYS_PREFIX(name) __arm64_sys_##name
 #elif defined(__x86_64__)
@@ -59,14 +61,29 @@ static_assert(1 == 0, "Unsupported architecture!");
 #define __ksyscall_exp(func, arg) __ksyscall_concat(func, arg)
 #define ksyscall(...) __ksyscall_exp(ksyscall_, __ksyscall_count_args(__VA_ARGS__))(__VA_ARGS__)
 
+#define ksu_close_fd(fd) ({ ksyscall(close, fd); })
+#define ksu_sys_setns(fd, flags) ({ ksyscall(setns, fd, flags); })
+#define ksu_sys_unshare(flags) ({ ksyscall(unshare, flags); })
+
+#else /* LINUX_VERSION_CODE < 4.17: no syscall wrappers, use the native ABI (as KernelSU-Next) */
+
+#define ksu_close_fd(fd)                                                                                               \
+    ({                                                                                                                 \
+        if (current->files)                                                                                            \
+            __close_fd(current->files, fd);                                                                            \
+        0;                                                                                                             \
+    })
+#define ksu_sys_setns(fd, flags) ({ sys_setns(fd, flags); })
+#define ksu_sys_unshare(flags) ({ sys_unshare(flags); })
+
+#endif /* LINUX_VERSION_CODE >= 4.17 */
+
 static inline void __user *userspace_stack_buffer(const void *d, size_t len)
 {
     char __user *p = (void __user *)current_user_stack_pointer() - len;
 
     return copy_to_user(p, d, len) ? NULL : p;
 }
-
-#define ksu_close_fd(fd) ({ ksyscall(close, fd); })
 
 static inline struct file *ksu_filp_open_nonotify(const char *path, int flags)
 {

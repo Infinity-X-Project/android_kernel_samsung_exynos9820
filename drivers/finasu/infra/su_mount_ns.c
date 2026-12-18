@@ -13,7 +13,7 @@
 #include <linux/syscalls.h>
 #include <linux/task_work.h>
 #include <linux/version.h>
-#include <uapi/linux/mount.h>
+#include <uapi/linux/fs.h>
 
 #include "arch.h"
 #include "klog.h" // IWYU pragma: keep
@@ -21,6 +21,7 @@
 #include "infra/su_mount_ns.h"
 #include "util.h"
 
+#include "legacy_compat.h"
 extern int path_mount(const char *dev_name, struct path *path, const char *type_page, unsigned long flags,
                       void *data_page);
 
@@ -90,7 +91,7 @@ try_setns:
     }
 
     fd_install(fd, ns_file);
-    ret = ksyscall(setns, fd, CLONE_NEWNS);
+    ret = ksu_sys_setns(fd, CLONE_NEWNS);
 
     ksu_close_fd(fd);
 
@@ -116,7 +117,7 @@ out:
 // individual mode , need CAP_SYS_ADMIN to perform unshare and remount
 static void ksu_mnt_ns_individual(void)
 {
-    long ret = ksyscall(unshare, CLONE_NEWNS);
+    long ret = ksu_sys_unshare(CLONE_NEWNS);
     if (ret) {
         pr_warn("call sys_unshare failed: %ld\n", ret);
         return;

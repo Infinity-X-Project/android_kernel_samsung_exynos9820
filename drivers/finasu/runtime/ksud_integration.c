@@ -1,4 +1,3 @@
-#include "feature/selinux_hide.h"
 #include <linux/rcupdate.h>
 #include <linux/slab.h>
 #include <linux/mm.h>
@@ -30,7 +29,9 @@
 #include "runtime/ksud_boot.h"
 #include "policy/feature.h"
 #include "selinux/selinux.h"
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
 #include "hook/syscall_hook.h"
+#endif
 #include "hook/syscall_event_bridge.h"
 #include "preinit/preinit.h"
 
@@ -173,7 +174,6 @@ void ksu_handle_execveat_ksud(const char *path, struct user_arg_ptr *argv)
         if (!init_second_stage_executed && check_argv(*argv, 1, "second_stage", buf, sizeof(buf))) {
             pr_info("/system/bin/init second_stage executed\n");
             ksu_preinit_release();
-            ksu_selinux_hide_handle_second_stage();
             apply_kernelsu_rules();
             cache_sid();
             setup_ksu_cred();
@@ -620,6 +620,7 @@ void ksu_execveat_hook_ksud(const struct pt_regs *regs)
     ksu_execve_hook_ksud_common(filename_user, argv_user);
 }
 
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
 static long (*orig_sys_read)(const struct pt_regs *regs);
 static long ksu_sys_read(const struct pt_regs *regs)
 {
@@ -688,6 +689,8 @@ static void do_stop_input_hook(struct work_struct *work)
 {
     unregister_kprobe(&input_event_kp);
 }
+
+#endif
 
 static void stop_init_rc_hook()
 {

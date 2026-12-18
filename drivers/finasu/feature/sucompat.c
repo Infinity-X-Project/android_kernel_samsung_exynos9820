@@ -5,7 +5,7 @@
 #include <linux/preempt.h>
 #include <linux/printk.h>
 #include <linux/mm.h>
-#include <linux/pgtable.h>
+#include <asm/pgtable.h>
 #include <linux/uaccess.h>
 #include <asm/current.h>
 #include <linux/cred.h>
@@ -25,7 +25,9 @@
 #include "runtime/ksud.h"
 #include "feature/sucompat.h"
 #include "policy/app_profile.h"
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
 #include "hook/syscall_hook.h"
+#endif
 #include "supercall/supercall.h"
 #include "sulog/event.h"
 #include "ksu.h"
@@ -79,6 +81,7 @@ void ksu_sucompat_mark_no_su(void)
 }
 #endif
 
+#ifndef CONFIG_KSU_HOOK_SUSFS_INLINE
 static char __user *ksud_user_path(void)
 {
     static const char ksud_path[] = KSUD_PATH;
@@ -300,6 +303,8 @@ long ksu_handle_execveat_sucompat_regs(const char __user **filename_user, int or
 }
 
 // sucompat: permitted process can execute 'su' to gain root access.
+#endif
+
 void __init ksu_sucompat_init()
 {
     if (ksu_register_feature_handler(&su_compat_handler)) {

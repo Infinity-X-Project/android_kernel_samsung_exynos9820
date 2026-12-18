@@ -480,7 +480,7 @@ void ksu_uts_view_on_setresuid(uid_t old_uid, uid_t new_uid)
     mutex_unlock(&uts_view_lock);
 
     saved = override_creds(ksu_cred);
-    ret = ksyscall(unshare, CLONE_NEWUTS);
+    ret = ksu_sys_unshare(CLONE_NEWUTS);
     revert_creds(saved);
     if (ret) {
         atomic_inc(&unshare_failed);
