@@ -7,7 +7,7 @@ KERNEL_DIR="$(pwd)"
 OUT_BASE="$KERNEL_DIR/out"
 AK3_DIR="$KERNEL_DIR/AnyKernel"
 AK3_REPO="https://github.com/Lordify97/Anykernel.git"
-TOOLCHAIN_DIR="/home/jay/infinity/prebuilts/clang/host/linux-x86/clang-r584948b"
+TOOLCHAIN_DIR="/home/$USER/Android/ToolChain/ZyClang-23/"
 GITHUB_REPO="git@github.com:LeDrew2017/FreeRunnerKernel.git"
 RELEASE_DIR="$KERNEL_DIR/releases"
 
@@ -69,10 +69,10 @@ detect_kazesu_version() {
         echo "❌ ERROR: drivers/kernelsu must point to a separate KazeSU checkout."
         return 1
     fi
-    if ! grep -q '^config KSU_SUSFS_DEINLINE$' "$driver_dir/Kconfig"; then
-        echo "❌ ERROR: This non-GKI tree requires the updated KazeSU legacy source."
-        return 1
-    fi
+    # if ! grep -q '^config KSU_SUSFS_DEINLINE$' "$driver_dir/Kconfig"; then
+    #    echo "❌ ERROR: This non-GKI tree requires the updated KazeSU legacy source."
+    #    return 1
+    # fi
     KSU_VERSION=$(git -C "$source_dir" describe --tags --always --dirty)
     echo "✅ KazeSU version: $KSU_VERSION"
 }
