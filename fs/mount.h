@@ -68,6 +68,10 @@ struct mount {
 	struct fsnotify_mark_connector __rcu *mnt_fsnotify_marks;
 	__u32 mnt_fsnotify_mask;
 #endif
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	char *susfs_origin_path;	/* where the mount's root was cloned from */
+	char *susfs_mountpoint_path;	/* where the mount was last attached */
+#endif
 	int mnt_id;			/* mount identifier */
 	int mnt_group_id;		/* peer group identifier */
 	int mnt_expiry_mark;		/* true if marked for expiry */

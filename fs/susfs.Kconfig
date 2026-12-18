@@ -22,13 +22,15 @@ config KSU_SUSFS_SUS_PATH
 
 config KSU_SUSFS_SUS_MOUNT
 	bool "Enable to hide suspicious mounts"
-	depends on KSU_SUSFS
+	depends on KSU_SUSFS && !RKP_NS_PROT
 	default y
 	help
-	  Give mounts created by the su process fake mount ids until /sdcard is
-	  decrypted, and hide SUSFS mounts from /proc/self/[mounts|mountinfo|mountstat]
-	  for non-su processes. Only applies to app processes spawned from zygote
-	  that carry the TIF_PROC_UMOUNTED mark.
+	  Hide configured private mounts from non-KernelSU processes across
+	  /proc/<pid>/[mounts|mountinfo|mountstats], /proc/<pid>/fdinfo and
+	  statfs. Private mounts are recognised by where they came from (device
+	  name, clone origin, attach point or overlay layers) under the prefixes in
+	  /proc/susfs_hide_mounts, which defaults to /data/adb/. Kernel-assigned
+	  mount IDs and mount topology are left intact.
 
 config KSU_SUSFS_SUS_KSTAT
 	bool "Enable to spoof suspicious kstat"

@@ -24,6 +24,7 @@ obj-y +=	no-block.o
 endif
 
 obj-$(CONFIG_KSU_SUSFS) += susfs.o
+obj-$(CONFIG_KSU_SUSFS_SUS_MOUNT) += susfs_mount.o
 ifeq ($(shell grep -q "ssize_t kernel_read" $(srctree)/fs/read_write.c $(srctree)/fs/exec.c 2>/dev/null; echo $$?),0)
 CFLAGS_susfs.o += -DSUSFS_KERNEL_READ_NEW
 endif
