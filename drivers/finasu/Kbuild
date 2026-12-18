@@ -5,7 +5,13 @@ endif
 kernelsu-objs := core/init.o
 kernelsu-objs += infra/legacy_compat.o
 
+# Same kernel-source probe as KernelSU-Next, so legacy trees are detected rather than assumed.
+ifeq ($(shell grep -q "struct selinux_state " $(srctree)/security/selinux/include/security.h; echo $$?),0)
 ccflags-y += -DKSU_COMPAT_USE_SELINUX_STATE
+endif
+ifeq ($(shell grep -q "cpus_ptr;" $(srctree)/include/linux/sched.h; echo $$?),0)
+ccflags-y += -DKSU_COMPAT_HAS_BACKPORTED_CPUS_PTR
+endif
 
 ifeq ($(CONFIG_KSU),y)
 ifneq ($(CONFIG_KALLSYMS_ALL),y)
