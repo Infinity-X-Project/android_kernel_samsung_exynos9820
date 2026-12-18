@@ -255,9 +255,11 @@ choice
 
 config KSU_PROVIDER_NEXT
 	bool "KernelSU-Next Legacy"
+	select NOMOUNT
 
 config KSU_PROVIDER_FINASU
 	bool "FinaSU"
+	select NOMOUNT
 
 endchoice
 
