@@ -25,6 +25,13 @@ static u32 cached_adbd_sid __read_mostly = 0;
 static u32 cached_init_sid __read_mostly = 0;
 u32 ksu_file_sid __read_mostly = 0;
 
+#ifdef CONFIG_KSU_SUSFS
+/* Consumed by the SUSFS AVC log spoofing in security/selinux/avc.c. */
+#define SUSFS_PRIV_APP_CONTEXT "u:r:priv_app:s0:c512,c768"
+u32 susfs_ksu_sid __read_mostly = 0;
+u32 susfs_priv_app_sid __read_mostly = 0;
+#endif
+
 static int transive_to_domain(const char *domain, struct cred *cred, bool clear_exec_sid)
 {
     struct task_security_struct *tsec;
@@ -208,6 +215,12 @@ void cache_sid(void)
     } else {
         pr_info("Cached ksu_file SID: %u\n", ksu_file_sid);
     }
+
+#ifdef CONFIG_KSU_SUSFS
+    susfs_ksu_sid = cached_su_sid;
+    if (security_secctx_to_secid(SUSFS_PRIV_APP_CONTEXT, strlen(SUSFS_PRIV_APP_CONTEXT), &susfs_priv_app_sid))
+        susfs_priv_app_sid = 0;
+#endif
 }
 
 /*
