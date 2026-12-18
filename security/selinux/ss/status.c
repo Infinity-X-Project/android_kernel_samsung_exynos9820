@@ -15,6 +15,9 @@
 #include <linux/mutex.h>
 #include "avc.h"
 #include "services.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_ksu.h>
+#endif
 
 /*
  * The selinux_status_page shall be exposed to userspace applications
@@ -88,6 +91,16 @@ void selinux_status_update_setenforce(struct selinux_state *state,
 	if (state->ss->status_page) {
 		status = page_address(state->ss->status_page);
 
+#ifdef CONFIG_KSU_SUSFS
+		if (susfs_is_current_ksu_domain()) {
+			smp_wmb();
+			status->enforcing = enforcing;
+			smp_wmb();
+			mutex_unlock(&state->ss->status_lock);
+			return;
+		}
+#endif
+
 		status->sequence++;
 		smp_wmb();
 
@@ -113,6 +126,17 @@ void selinux_status_update_policyload(struct selinux_state *state,
 	mutex_lock(&state->ss->status_lock);
 	if (state->ss->status_page) {
 		status = page_address(state->ss->status_page);
+
+#ifdef CONFIG_KSU_SUSFS
+		if (susfs_is_current_ksu_domain()) {
+			smp_wmb();
+			status->policyload = seqno;
+			status->deny_unknown = !security_get_allow_unknown(state);
+			smp_wmb();
+			mutex_unlock(&state->ss->status_lock);
+			return;
+		}
+#endif
 
 		status->sequence++;
 		smp_wmb();
