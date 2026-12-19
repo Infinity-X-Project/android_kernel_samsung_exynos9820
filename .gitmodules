@@ -1,0 +1,4 @@
+[submodule "KernelSU-Next"]
+	path = KernelSU-Next
+	url = git@github.com:Infinity-X-Project/KernelSU-Next.git
+	branch = legacy-4.14
