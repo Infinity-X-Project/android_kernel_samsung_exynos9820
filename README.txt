@@ -16,6 +16,8 @@ Each provider is a submodule (KernelSU-Next and FinaSU, branch legacy-4.14)
 that carries its Linux 4.14 changes, linked into drivers/kernelsu-next and
 drivers/finasu. Clone with --recurse-submodules or run
 git submodule update --init; build.sh does this itself.
+The provider is chosen with a config fragment merged over the defconfig:
+arch/arm64/configs/kernelsu-next.config, finasu.config or stock.config.
 
 The SUSFS backport retains the Exynos 4.14 VFS integration. It adds the
 v2.5.0 control validation, bounded path refresh rules, and package UID

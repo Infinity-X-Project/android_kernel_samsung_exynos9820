@@ -49,25 +49,19 @@ print_section() {
     echo -e "\n--- $1 ---"
 }
 
+# The root provider comes from a config fragment in arch/arm64/configs:
+# stock.config, kernelsu-next.config or finasu.config.
 configure_root_provider() {
     local config="$1"
-    local -a options
+    local out_dir="$2"
+    local fragment="$KERNEL_DIR/arch/arm64/configs/${ROOT_PROVIDER}.config"
 
-    case "$ROOT_PROVIDER" in
-        stock)
-            options=(--disable KSU --disable KSU_SUSFS)
-            ;;
-        kernelsu-next)
-            options=(--enable KSU_PROVIDER_NEXT --disable KSU_PROVIDER_FINASU
-                     --enable KSU --enable KSU_MANUAL_HOOK --enable KSU_SUSFS)
-            ;;
-        finasu)
-            options=(--enable KSU_PROVIDER_FINASU --disable KSU_PROVIDER_NEXT
-                     --enable KSU --enable KPROBES --enable KSU_HOOK_SUSFS_INLINE --enable KSU_SUSFS)
-            ;;
-    esac
-
-    "$KERNEL_DIR/scripts/config" --file "$config" "${options[@]}"
+    if [ ! -f "$fragment" ]; then
+        echo "❌ ERROR: ${ROOT_PROVIDER}.config not found at $fragment" >&2
+        return 1
+    fi
+    echo "🔑 Merging the ${ROOT_PROVIDER} config fragment..."
+    "$KERNEL_DIR/scripts/kconfig/merge_config.sh" -m -O "$out_dir" "$config" "$fragment"
 }
 
 build_device() {
@@ -96,7 +90,7 @@ build_device() {
         echo "✅ NetHunter config merged."
     fi
 
-    configure_root_provider "$out_dir/.config"
+    configure_root_provider "$out_dir/.config" "$out_dir" || return 1
     if grep -qx 'CONFIG_LLVM_POLLY=y' "$out_dir/.config" &&
         ! clang --target=aarch64-linux-gnu -mllvm -polly -x c -c /dev/null -o /dev/null 2>/dev/null; then
         echo "This Clang build lacks Polly. Building without that optimization."
