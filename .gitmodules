@@ -2,3 +2,7 @@
 	path = KernelSU-Next
 	url = git@github.com:Infinity-X-Project/KernelSU-Next.git
 	branch = legacy-4.14
+[submodule "FinaSU"]
+	path = FinaSU
+	url = git@github.com:LeDrew2017/FinaSU.git
+	branch = legacy-4.14
