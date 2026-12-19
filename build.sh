@@ -386,6 +386,23 @@ get_device_selection() {
 }
 
 
+# KernelSU-Next and FinaSU are submodules. The Kconfig tree sources both of
+# them, so they have to be checked out for every build, stock included.
+ensure_root_provider_sources() {
+    local sub
+
+    if [ -e "$KERNEL_DIR/.git" ]; then
+        git -C "$KERNEL_DIR" submodule update --init KernelSU-Next FinaSU ||
+            { echo "Could not fetch the KernelSU-Next and FinaSU submodules." >&2; return 1; }
+    fi
+    for sub in KernelSU-Next FinaSU; do
+        if [ ! -f "$KERNEL_DIR/$sub/kernel/Kconfig" ]; then
+            echo "$sub is missing. Run: git submodule update --init" >&2
+            return 1
+        fi
+    done
+}
+
 main() {
     if [[ "${1:-}" == "--help" ]]; then
         echo "Usage: KSU_NEXT=y ./build.sh"
@@ -399,6 +416,7 @@ main() {
     fi
 
     cd "$KERNEL_DIR"
+    ensure_root_provider_sources || exit 1
     get_build_type_selection
 
     for cmd in git zip gh clang clang++; do

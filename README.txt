@@ -12,8 +12,10 @@ device selection, run one of:
 
 Both providers use the same Linux 4.14 SUSFS v2.5.0 backport. Select one
 provider per kernel image and use its corresponding Android manager.
-The source and userspace ABI headers for each provider are pinned in
-drivers/kernelsu-next and drivers/finasu.
+Each provider is a submodule (KernelSU-Next and FinaSU, branch legacy-4.14)
+that carries its Linux 4.14 changes, linked into drivers/kernelsu-next and
+drivers/finasu. Clone with --recurse-submodules or run
+git submodule update --init; build.sh does this itself.
 
 The SUSFS backport retains the Exynos 4.14 VFS integration. It adds the
 v2.5.0 control validation, bounded path refresh rules, and package UID
