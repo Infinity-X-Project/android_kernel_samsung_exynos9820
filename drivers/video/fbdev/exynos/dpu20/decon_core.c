@@ -3832,6 +3832,9 @@ static int decon_compat_ioctl(struct fb_info *info, unsigned int cmd,
 
 /* ---------- FREAMBUFFER INTERFACE ----------- */
 static struct fb_ops decon_fb_ops = {
+#ifdef CONFIG_EXYNOS_DECON_BOOT_SPLASH
+	.fb_open	= decon_splash_fb_open,
+#endif
 	.owner		= THIS_MODULE,
 	.fb_check_var	= decon_check_var,
 	.fb_set_par	= decon_set_par,
@@ -4804,6 +4807,7 @@ static int decon_probe(struct platform_device *pdev)
 #endif
 
 	decon->dev = dev;
+	decon_splash_init(decon);
 	decon_parse_dt(decon);
 
 	decon_drvdata[decon->id] = decon;
@@ -4938,6 +4942,7 @@ static int decon_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_display;
 
+	decon_splash_start(decon);
 	decon_info("decon%d registered successfully", decon->id);
 
 	return 0;
@@ -4972,6 +4977,7 @@ static int decon_remove(struct platform_device *pdev)
 	struct decon_device *decon = platform_get_drvdata(pdev);
 	int i;
 
+	decon_splash_stop(decon);
 	decon->bts.ops->bts_deinit(decon);
 
 	pm_runtime_disable(&pdev->dev);
@@ -5003,6 +5009,7 @@ static void decon_shutdown(struct platform_device *pdev)
 	struct fb_info *fbinfo = decon->win[decon->dt.dft_win]->fbinfo;
 	int ret;
 
+	decon_splash_stop(decon);
 	decon_enter_shutdown(decon);
 
 	if (!lock_fb_info(fbinfo)) {

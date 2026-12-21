@@ -1197,6 +1197,11 @@ struct vsync_applied_time_data {
 };
 
 struct decon_device {
+#ifdef CONFIG_EXYNOS_DECON_BOOT_SPLASH
+	struct work_struct splash_work;
+	wait_queue_head_t splash_wait;
+	bool splash_claimed;
+#endif
 	int id;
 	enum decon_state state;
 	struct mutex pwr_state_lock;
@@ -1480,6 +1485,17 @@ void dpu_set_freq_hop(struct decon_device *decon, struct decon_reg_data *regs, b
 
 /* internal only function API */
 int decon_check_var(struct fb_var_screeninfo *var, struct fb_info *info);
+#ifdef CONFIG_EXYNOS_DECON_BOOT_SPLASH
+void decon_splash_init(struct decon_device *decon);
+void decon_splash_start(struct decon_device *decon);
+void decon_splash_stop(struct decon_device *decon);
+int decon_splash_fb_open(struct fb_info *fb, int user);
+#else
+static inline void decon_splash_init(struct decon_device *decon) {}
+static inline void decon_splash_start(struct decon_device *decon) {}
+static inline void decon_splash_stop(struct decon_device *decon) {}
+#endif
+
 int decon_set_par(struct fb_info *info);
 int decon_pan_display(struct fb_var_screeninfo *var, struct fb_info *info);
 int decon_setcolreg(unsigned regno,

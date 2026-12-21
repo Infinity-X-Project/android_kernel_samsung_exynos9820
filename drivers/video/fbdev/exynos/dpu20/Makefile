@@ -22,6 +22,7 @@ endif
 obj-$(CONFIG_EXYNOS_DPU20) += decon.o
 obj-$(CONFIG_EXYNOS_BTS) += bts.o
 decon-y += decon_core.o decon_dsi.o decon_wb.o helper.o win_update.o cursor.o fence.o event_log.o
+decon-$(CONFIG_EXYNOS_DECON_BOOT_SPLASH) += decon_splash.o
 obj-y += panels/
 obj-y += dp_logger/
 obj-y += mcd_hdr/

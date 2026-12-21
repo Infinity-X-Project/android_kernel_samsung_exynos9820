@@ -4,6 +4,16 @@ config EXYNOS_DPU20
 	depends on FB
 
 if EXYNOS_DPU20
+config EXYNOS_DECON_BOOT_SPLASH
+	bool "Exynos DECON early boot animation"
+	depends on SOC_EXYNOS9820 && FW_LOADER
+	select XZ_DEC
+	help
+	  Play a built-in lossless RGB frame sequence on the internal panel.
+	  Only the primary DECON framebuffer is used. The first userspace
+	  framebuffer open ends playback so Android can take over. Pass
+	  decon.boot_splash=0 to disable it for an individual boot.
+
 config EXYNOS_DPP
 	bool "Samsung Exynos Display Post Processor driver"
 	depends on EXYNOS_DPU20

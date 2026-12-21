@@ -230,6 +230,13 @@ $(obj)/%: $(obj)/%.ihex
 obj-y				 += $(patsubst %,%.gen.o, $(fw-external-y))
 obj-$(CONFIG_FIRMWARE_IN_KERNEL) += $(patsubst %,%.gen.o, $(fw-shipped-y))
 
+ifeq ($(CONFIG_EXYNOS_DECON_BOOT_SPLASH),y)
+obj-y += exynos/decon-splash.bin.gen.o
+$(obj)/exynos/decon-splash.bin.gen.S: $(srctree)/firmware/exynos/decon-splash.bin $(wordsize_deps)
+	$(Q)mkdir -p $(@D)
+	$(call cmd,fwbin,$(abspath $<))
+endif
+
 ifeq ($(KBUILD_SRC),)
 # Makefile.build only creates subdirectories for O= builds, but external
 # firmware might live outside the kernel source tree
