@@ -31,6 +31,12 @@
 #include <linux/susfs_def.h>
 #endif // #ifdef CONFIG_KSU_SUSFS
 #include <linux/susfs_mount.h>
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+/* Peer group IDs of hidden mounts start here, so they leave no low gaps. */
+#define SUSFS_HIDDEN_GROUP_MIN 5000
+struct mount;
+extern bool susfs_mount_wants_high_group(struct mount *mnt, const char *location);
+#endif
 #include <linux/fslog.h>
 
 #include <linux/slub_def.h>
@@ -331,9 +337,16 @@ static void mnt_free_id(struct mount *mnt)
 /*
  * Allocate a new peer group ID
  */
-static int mnt_alloc_group_id(struct mount *mnt)
+static int mnt_alloc_group_id(struct mount *mnt, const char *location)
 {
-	int res = ida_alloc_min(&mnt_group_ida, 1, GFP_KERNEL);
+	int first_id = 1;
+	int res;
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (susfs_mount_wants_high_group(mnt, location))
+		first_id = SUSFS_HIDDEN_GROUP_MIN;
+#endif
+	res = ida_alloc_min(&mnt_group_ida, first_id, GFP_KERNEL);
 
 	if (res < 0)
 		return res;
@@ -1418,7 +1431,7 @@ static struct mount *clone_mnt(struct mount *old, struct dentry *root,
 		mnt->mnt_group_id = old->mnt_group_id;
 
 	if ((flag & CL_MAKE_SHARED) && !mnt->mnt_group_id) {
-		err = mnt_alloc_group_id(mnt);
+		err = mnt_alloc_group_id(mnt, NULL);
 		if (err)
 			goto out_free;
 	}
@@ -2510,13 +2523,14 @@ static void cleanup_group_ids(struct mount *mnt, struct mount *end)
 	}
 }
 
-static int invent_group_ids(struct mount *mnt, bool recurse)
+static int invent_group_ids(struct mount *mnt, bool recurse,
+			    const char *location)
 {
 	struct mount *p;
 
 	for (p = mnt; p; p = recurse ? next_mnt(p, mnt) : NULL) {
 		if (!p->mnt_group_id && !IS_MNT_SHARED(p)) {
-			int err = mnt_alloc_group_id(p);
+			int err = mnt_alloc_group_id(p, location);
 			if (err) {
 				cleanup_group_ids(mnt, p);
 				return err;
@@ -2655,7 +2669,7 @@ static int attach_recursive_mnt(struct mount *source_mnt,
 	}
 
 	if (IS_MNT_SHARED(dest_mnt)) {
-		err = invent_group_ids(source_mnt, true);
+		err = invent_group_ids(source_mnt, true, susfs_location);
 		if (err)
 			goto out;
 		err = propagate_mnt(dest_mnt, dest_mp, source_mnt, &tree_list);
@@ -2812,7 +2826,7 @@ static int do_change_type(struct path *path, int ms_flags)
 
 	namespace_lock();
 	if (type == MS_SHARED) {
-		err = invent_group_ids(mnt, recurse);
+		err = invent_group_ids(mnt, recurse, NULL);
 		if (err)
 			goto out_unlock;
 	}

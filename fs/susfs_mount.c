@@ -132,6 +132,15 @@ bool susfs_mount_is_hidden(struct mount *mnt)
 	return susfs_mount_is_private(mnt) && !public_overlay(mnt);
 }
 
+/* @location is the attach point of a tree that is not committed yet, or NULL. */
+bool susfs_mount_wants_high_group(struct mount *mnt, const char *location)
+{
+	/* Module tmpfs mounts and their binds are named "KSU", not /data/adb/. */
+	if (mnt->mnt_devname && !strcmp(mnt->mnt_devname, "KSU"))
+		return true;
+	return private_path(location) || susfs_mount_is_hidden(mnt);
+}
+
 bool susfs_mount_redact_current(struct mount *mnt)
 {
 	return susfs_mount_hide_current() && susfs_mount_is_private(mnt) &&
