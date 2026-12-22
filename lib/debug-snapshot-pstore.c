@@ -244,8 +244,13 @@ static int __init dss_pstore_init(void)
 	if (dbg_snapshot_get_enable("log_pstore")) {
 		dss_ramoops_data.mem_size = dbg_snapshot_get_item_size("log_pstore");
 		dss_ramoops_data.mem_address = dbg_snapshot_get_item_paddr("log_pstore");
-		dss_ramoops_data.pmsg_size = dss_ramoops_data.mem_size / 2;
 		dss_ramoops_data.record_size = dss_ramoops_data.mem_size / 2;
+		if (IS_ENABLED(CONFIG_DEBUG_SNAPSHOT_MAINLINE_RAMOOPS)) {
+			dss_ramoops_data.console_size = dss_ramoops_data.record_size;
+			dss_ramoops_data.pmsg_size = 0;
+		} else {
+			dss_ramoops_data.pmsg_size = dss_ramoops_data.record_size;
+		}
 	}
 	return platform_device_register(&dss_ramoops);
 }

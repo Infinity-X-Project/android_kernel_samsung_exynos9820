@@ -2054,6 +2054,15 @@ menuconfig DEBUG_SNAPSHOT
 	bool "Debug SnapShot Support"
 	default n
 
+config DEBUG_SNAPSHOT_MAINLINE_RAMOOPS
+	bool "Read the mainline Exynos9820 ramoops layout"
+	depends on DEBUG_SNAPSHOT && SOC_EXYNOS9820
+	depends on PSTORE_RAM && PSTORE_CONSOLE
+	help
+	  Use the second half of the debug snapshot pstore region for
+	  console logs so this kernel can recover logs written by mainline
+	  after a reset that preserves RAM. This layout has no pmsg zone.
+
 config DEBUG_SNAPSHOT_LINUX_BUILD
 	bool "May be built in LINUX environment"
 	depends on DEBUG_SNAPSHOT
