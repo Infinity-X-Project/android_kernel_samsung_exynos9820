@@ -1036,6 +1036,15 @@ config NET_NS
 
 endif # NAMESPACES
 
+config SCHED_BORE
+	bool "Burst-Oriented Response Enhancer for CFS"
+	depends on PROC_SYSCTL
+	help
+	  Allow CFS to favor tasks that run in short CPU bursts. The
+	  scheduler charges longer bursts more virtual runtime within
+	  their runqueue. Enable with kernel.sched_bore=1 in sysctl.
+	  The runtime setting starts at zero for comparison with CFS.
+
 config SCHED_CASS
 	bool "Capacity Aware Superset Scheduler"
 	depends on SMP

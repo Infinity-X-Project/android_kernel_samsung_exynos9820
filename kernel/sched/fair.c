@@ -17,6 +17,9 @@
  *  Scaled math optimizations by Thomas Gleixner
  *  Copyright (C) 2007, Thomas Gleixner <tglx@linutronix.de>
  *
+ *  Burst-Oriented Response Enhancer (BORE)
+ *  Copyright (C) 2021-2023 Masahito Suzuki <firelzrd@gmail.com>
+ *
  *  Adaptive scheduling granularity, math enhancements by Peter Zijlstra
  *  Copyright (C) 2007 Red Hat, Inc., Peter Zijlstra
  */
@@ -54,16 +57,10 @@
  * (to see the precise effective timeslice length of your workload,
  *  run vmstat and monitor the context-switches (cs) field)
  *
- * (BORE default: 24ms constant, units: nanoseconds)
  * (CFS  default: 6ms * (1 + ilog(ncpus)), units: nanoseconds)
  */
-#ifdef CONFIG_SCHED_BORE
-unsigned int sysctl_sched_latency			= 24000000ULL;
-static unsigned int normalized_sysctl_sched_latency	= 24000000ULL;
-#else // CONFIG_SCHED_BORE
 unsigned int sysctl_sched_latency			= 5000000ULL;
 unsigned int normalized_sysctl_sched_latency		= 5000000ULL;
-#endif // CONFIG_SCHED_BORE
 
 /*
  * Enable/disable honoring sync flag in energy-aware wakeups.
@@ -83,28 +80,17 @@ unsigned int sysctl_sched_cstate_aware = 1;
  *   SCHED_TUNABLESCALING_LOG - scaled logarithmical, *1+ilog(ncpus)
  *   SCHED_TUNABLESCALING_LINEAR - scaled linear, *ncpus
  *
- * (BORE default SCHED_TUNABLESCALING_NONE = *1 constant)
  * (CFS  default SCHED_TUNABLESCALING_LOG  = *(1+ilog(ncpus))
  */
-#ifdef CONFIG_SCHED_BORE
-enum sched_tunable_scaling sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_NONE;
-#else // CONFIG_SCHED_BORE
 enum sched_tunable_scaling sysctl_sched_tunable_scaling = SCHED_TUNABLESCALING_LOG;
-#endif // CONFIG_SCHED_BORE
 
 /*
  * Minimal preemption granularity for CPU-bound tasks:
  *
- * (BORE default: 3 msec constant, units: nanoseconds)
  * (CFS  default: 0.75 msec * (1 + ilog(ncpus)), units: nanoseconds)
  */
-#ifdef CONFIG_SCHED_BORE
-unsigned int sysctl_sched_min_granularity			= 3000000ULL;
-unsigned int normalized_sysctl_sched_min_granularity	= 3000000ULL;
-#else // CONFIG_SCHED_BORE
 unsigned int sysctl_sched_min_granularity			= 750000ULL;
 unsigned int normalized_sysctl_sched_min_granularity	= 750000ULL;
-#endif // CONFIG_SCHED_BORE
 
 /*
  * This value is kept at sysctl_sched_latency/sysctl_sched_min_granularity
@@ -124,16 +110,10 @@ unsigned int sysctl_sched_child_runs_first __read_mostly;
  * and reduces their over-scheduling. Synchronous workloads will still
  * have immediate wakeup/sleep latencies.
  *
- * (BORE default: 4 msec constant, units: nanoseconds)
  * (CFS  default: 1 msec * (1 + ilog(ncpus)), units: nanoseconds)
  */
-#ifdef CONFIG_SCHED_BORE
-unsigned int sysctl_sched_wakeup_granularity			= 4000000UL;
-unsigned int normalized_sysctl_sched_wakeup_granularity	= 4000000UL;
-#else // CONFIG_SCHED_BORE
 unsigned int sysctl_sched_wakeup_granularity			= 1000000UL;
 unsigned int normalized_sysctl_sched_wakeup_granularity	= 1000000UL;
-#endif // CONFIG_SCHED_BORE
 
 const_debug unsigned int sysctl_sched_migration_cost	= 1000000UL;
 
@@ -870,6 +850,58 @@ static void update_tg_load_avg(struct cfs_rq *cfs_rq, int force)
 }
 #endif /* CONFIG_SMP */
 
+#ifdef CONFIG_SCHED_BORE
+int __read_mostly sysctl_sched_bore;
+
+#define BORE_PENALTY_OFFSET	22
+#define BORE_PENALTY_SCALE	1366
+/* Bound the additional vruntime charge to less than 6x on mobile. */
+#define BORE_MAX_SCORE		8U
+
+static u16 bore_burst_penalty(const struct sched_entity *se)
+{
+	u64 burst = se->sum_exec_runtime - se->burst_start;
+	unsigned int msb, fraction, greed;
+
+	if (burst < (1ULL << (BORE_PENALTY_OFFSET - 1)))
+		return 0;
+
+	/* Approximate log2(burst) + 1 in fixed point with eight fractional bits. */
+	msb = fls64(burst);
+	fraction = (burst >> (msb - 9)) & 0xff;
+	greed = ((msb - BORE_PENALTY_OFFSET) << 8) | fraction;
+
+	return min(BORE_MAX_SCORE << 8, greed * BORE_PENALTY_SCALE >> 10);
+}
+
+static void bore_restart_burst(struct sched_entity *se)
+{
+	u16 penalty = bore_burst_penalty(se);
+
+	/* Smooth increases and let a short burst lower the penalty immediately. */
+	if (penalty > se->prev_burst_penalty)
+		penalty = (penalty + se->prev_burst_penalty) / 2;
+
+	se->prev_burst_penalty = penalty;
+	se->burst_start = se->sum_exec_runtime;
+}
+
+static u16 bore_effective_penalty(const struct sched_entity *se)
+{
+	return max(se->prev_burst_penalty, bore_burst_penalty(se));
+}
+
+static u64 bore_scale_vruntime(u64 delta, const struct sched_entity *se)
+{
+	unsigned int score = bore_effective_penalty(se) >> 8;
+	unsigned int prio = NICE_WIDTH / 2 + score;
+
+	/* Inverse weights are relative to NICE_0. */
+	return mul_u64_u32_shr(delta, sched_prio_to_wmult[prio],
+			       32 - SCHED_FIXEDPOINT_SHIFT);
+}
+#endif
+
 /*
  * Update the current task's runtime statistics.
  */
@@ -877,7 +909,7 @@ static void update_curr(struct cfs_rq *cfs_rq)
 {
 	struct sched_entity *curr = cfs_rq->curr;
 	u64 now = rq_clock_task(rq_of(cfs_rq));
-	u64 delta_exec;
+	u64 delta_exec, delta_vruntime;
 
 	if (unlikely(!curr))
 		return;
@@ -894,7 +926,13 @@ static void update_curr(struct cfs_rq *cfs_rq)
 	curr->sum_exec_runtime += delta_exec;
 	schedstat_add(cfs_rq->exec_clock, delta_exec);
 
-	curr->vruntime += calc_delta_fair(delta_exec, curr);
+	delta_vruntime = calc_delta_fair(delta_exec, curr);
+#ifdef CONFIG_SCHED_BORE
+	if (READ_ONCE(sysctl_sched_bore) && entity_is_task(curr) &&
+	    task_of(curr)->policy != SCHED_IDLE)
+		delta_vruntime = bore_scale_vruntime(delta_vruntime, curr);
+#endif
+	curr->vruntime += delta_vruntime;
 	update_min_vruntime(cfs_rq);
 
 	if (entity_is_task(curr)) {
@@ -4188,6 +4226,11 @@ dequeue_entity(struct cfs_rq *cfs_rq, struct sched_entity *se, int flags)
 	 * Update run-time statistics of the 'current'.
 	 */
 	update_curr(cfs_rq);
+
+#ifdef CONFIG_SCHED_BORE
+	if ((flags & DEQUEUE_SLEEP) && entity_is_task(se))
+		bore_restart_burst(se);
+#endif
 
 	/*
 	 * When dequeuing a sched_entity, we must:
@@ -8544,21 +8587,29 @@ static void yield_task_fair(struct rq *rq)
 	struct task_struct *curr = rq->curr;
 	struct cfs_rq *cfs_rq = task_cfs_rq(curr);
 	struct sched_entity *se = &curr->se;
+	bool alone = rq->nr_running == 1;
+	bool bore = false;
 
-	/*
-	 * Are we the only task in the tree?
-	 */
-	if (unlikely(rq->nr_running == 1))
+#ifdef CONFIG_SCHED_BORE
+	bore = READ_ONCE(sysctl_sched_bore) && curr->policy != SCHED_IDLE;
+#endif
+	if (unlikely(alone) && !bore)
 		return;
 
-	clear_buddies(cfs_rq, se);
+	if (!alone)
+		clear_buddies(cfs_rq, se);
 
-	if (curr->policy != SCHED_BATCH) {
+	if (curr->policy != SCHED_BATCH || bore) {
 		update_rq_clock(rq);
 		/*
 		 * Update run-time statistics of the 'current'.
 		 */
 		update_curr(cfs_rq);
+#ifdef CONFIG_SCHED_BORE
+		bore_restart_burst(se);
+#endif
+		if (alone)
+			return;
 		/*
 		 * Tell update_rq_clock() that we've just updated,
 		 * so we don't do microscopic update in schedule()
@@ -11757,6 +11808,12 @@ static void task_fork_fair(struct task_struct *p)
 		update_curr(cfs_rq);
 		se->vruntime = curr->vruntime;
 	}
+#ifdef CONFIG_SCHED_BORE
+	/* A CPU-bound creator must not get a fresh burst by forking. */
+	if (current->sched_class == &fair_sched_class &&
+	    current->policy != SCHED_IDLE)
+		se->prev_burst_penalty = bore_effective_penalty(&current->se);
+#endif
 	place_entity(cfs_rq, se, 1);
 
 	if (sysctl_sched_child_runs_first && curr && entity_before(curr, se)) {

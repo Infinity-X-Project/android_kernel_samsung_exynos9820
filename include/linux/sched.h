@@ -524,6 +524,10 @@ struct sched_entity {
 	u64				sum_exec_runtime;
 	u64				vruntime;
 	u64				prev_sum_exec_runtime;
+#ifdef CONFIG_SCHED_BORE
+	u64				burst_start;
+	u16				prev_burst_penalty;
+#endif
 
 	u64				nr_migrations;
 
