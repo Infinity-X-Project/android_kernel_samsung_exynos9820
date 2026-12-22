@@ -1199,6 +1199,7 @@ struct vsync_applied_time_data {
 struct decon_device {
 #ifdef CONFIG_EXYNOS_DECON_BOOT_SPLASH
 	struct work_struct splash_work;
+	struct workqueue_struct *splash_wq;
 	wait_queue_head_t splash_wait;
 	bool splash_claimed;
 #endif
