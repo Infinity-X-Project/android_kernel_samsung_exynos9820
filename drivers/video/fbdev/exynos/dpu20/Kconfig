@@ -15,6 +15,13 @@ config EXYNOS_DECON_BOOT_SPLASH
 	  framebuffer open ends playback so Android can take over. Pass
 	  decon.boot_splash=0 to disable it for an individual boot.
 
+config EXYNOS_DECON_BOOT_SPLASH_9825
+	bool "Boot animation for Exynos 9825 devices"
+	depends on EXYNOS_DECON_BOOT_SPLASH
+	help
+	  Build in the animation that names the Exynos 9825 instead of the
+	  Exynos 9820. Say Y for the Galaxy Note10 series and the F62.
+
 config EXYNOS_DPP
 	bool "Samsung Exynos Display Post Processor driver"
 	depends on EXYNOS_DPU20

@@ -231,8 +231,9 @@ obj-y				 += $(patsubst %,%.gen.o, $(fw-external-y))
 obj-$(CONFIG_FIRMWARE_IN_KERNEL) += $(patsubst %,%.gen.o, $(fw-shipped-y))
 
 ifeq ($(CONFIG_EXYNOS_DECON_BOOT_SPLASH),y)
-obj-y += exynos/decon-splash.bin.gen.o
-$(obj)/exynos/decon-splash.bin.gen.S: $(srctree)/firmware/exynos/decon-splash.bin $(wordsize_deps)
+decon-splash := exynos/decon-splash$(if $(CONFIG_EXYNOS_DECON_BOOT_SPLASH_9825),-9825).bin
+obj-y += $(decon-splash).gen.o
+$(obj)/$(decon-splash).gen.S: $(srctree)/firmware/$(decon-splash) $(wordsize_deps)
 	$(Q)mkdir -p $(@D)
 	$(call cmd,fwbin,$(abspath $<))
 endif

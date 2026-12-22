@@ -23,7 +23,11 @@
 #include "decon.h"
 #include "decon_splash.h"
 
+#ifdef CONFIG_EXYNOS_DECON_BOOT_SPLASH_9825
+#define SPLASH_FIRMWARE "exynos/decon-splash-9825.bin"
+#else
 #define SPLASH_FIRMWARE "exynos/decon-splash.bin"
+#endif
 #define SPLASH_HEADER_SIZE 24
 #define SPLASH_MAX_FPS 60
 #define SPLASH_MAX_DURATION 8
