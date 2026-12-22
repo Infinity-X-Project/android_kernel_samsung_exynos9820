@@ -851,7 +851,7 @@ static void update_tg_load_avg(struct cfs_rq *cfs_rq, int force)
 #endif /* CONFIG_SMP */
 
 #ifdef CONFIG_SCHED_BORE
-int __read_mostly sysctl_sched_bore;
+int __read_mostly sysctl_sched_bore = 1;
 
 #define BORE_PENALTY_OFFSET	22
 #define BORE_PENALTY_SCALE	1366

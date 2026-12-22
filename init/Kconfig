@@ -1042,8 +1042,8 @@ config SCHED_BORE
 	help
 	  Allow CFS to favor tasks that run in short CPU bursts. The
 	  scheduler charges longer bursts more virtual runtime within
-	  their runqueue. Enable with kernel.sched_bore=1 in sysctl.
-	  The runtime setting starts at zero for comparison with CFS.
+	  their runqueue. BORE is active at boot. Set kernel.sched_bore=0
+	  in sysctl to disable it at runtime.
 
 config SCHED_CASS
 	bool "Capacity Aware Superset Scheduler"
