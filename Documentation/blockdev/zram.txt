@@ -169,6 +169,8 @@ writeback_limit   	WO	specifies the maximum amount of write IO zram can
 writeback_limit_enable  RW	show and set writeback_limit feature
 max_comp_streams  	RW	the number of possible concurrent compress operations
 comp_algorithm    	RW	show and change the compression algorithm
+recomp_algorithm  	RW	show and change the secondary algorithms
+recompress        	WO	recompress pages with a secondary algorithm
 compact           	WO	trigger memory compaction
 debug_stat        	RO	this file is used for zram debugging purposes
 backing_dev	  	RW	set up backend storage for zram to write out
@@ -331,6 +333,37 @@ budget in next setting is user's job.
 If admin want to measure writeback count in a certain period, he could
 know it via /sys/block/zram0/bd_stat's 3rd column.
 
+= recompression
+
+With CONFIG_ZRAM_MULTI_COMP, pages that were stored with the primary
+algorithm (comp_algorithm) can later be compressed again with a stronger
+one. Up to three secondary algorithms can be set, with the priorities 1 to
+3. This has to be done before disksize is set, and a reset drops them:
+
+	echo lz4 > /sys/block/zramX/comp_algorithm
+	echo "algo=zstd priority=1" > /sys/block/zramX/recomp_algorithm
+	echo 4G > /sys/block/zramX/disksize
+
+Nothing is recompressed until "recompress" is written. Each write tries one
+algorithm:
+
+	type		idle, huge or huge_idle. All pages if not set
+	priority	the secondary algorithm to use, 1 by default
+	algo		the same, but by name
+	threshold	skip objects smaller than this many bytes, and don't
+			keep results that aren't smaller than it
+	max_pages	stop after trying this many pages
+
+For example, to recompress what wasn't accessed for an hour:
+
+	echo all > /sys/block/zramX/idle
+	sleep 3600
+	echo "type=idle priority=1" > /sys/block/zramX/recompress
+
+A page is only replaced if the new object takes less memory in zsmalloc.
+Pages that the last algorithm can't improve aren't tried again until they
+are rewritten. Each algorithm needs its own per-CPU buffers.
+
 = memory tracking
 
 With CONFIG_ZRAM_MEMORY_TRACKING, user can know information of the
@@ -339,9 +372,9 @@ pages of the process with*pagemap.
 If you enable the feature, you could see block state via
 /sys/kernel/debug/zram/zram0/block_state". The output is as follows,
 
-	  300    75.033841 .wh.
-	  301    63.806904 s...
-	  302    63.806919 ..hi
+	  300    75.033841 .wh...
+	  301    63.806904 s.....
+	  302    63.806919 ..hi..
 
 First column is zram's block index.
 Second column is access time since the system was booted
@@ -349,7 +382,9 @@ Third column is state of the block.
 (s: same page
 w: written page to backing store
 h: huge page
-i: idle page)
+i: idle page
+r: recompressed page (secondary compression algorithm)
+n: none (including secondary) of algorithms could compress it)
 
 First line of above example says 300th block is accessed at 75.033841sec
 and the block's state is huge so it is written back to the backing
