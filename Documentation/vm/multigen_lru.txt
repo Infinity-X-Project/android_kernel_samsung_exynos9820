@@ -1,0 +1,49 @@
+=============
+Multi-Gen LRU
+=============
+
+The multi-gen LRU is an alternative LRU implementation that optimizes page
+reclaim and improves performance under memory pressure. This is a backport of
+the struct page based implementation in the Android common kernel
+(android13-5.10), with later fixes from mainline.
+
+Kernel configuration
+--------------------
+CONFIG_LRU_GEN=y		build the multi-gen LRU
+CONFIG_LRU_GEN_ENABLED=y	enable it by default
+CONFIG_LRU_GEN_STATS=y		historical stats for debugging, costs memory
+
+/sys/kernel/mm/lru_gen/
+-----------------------
+enabled
+	0x0001 or y enables the multi-gen LRU, 0 or n falls back to the
+	active/inactive LRU. 0x0002 and 0x0004, i.e., page table walks, are
+	accepted but ignored, see below.
+
+min_ttl_ms
+	Prevent the working set of the last N milliseconds from being evicted.
+	The OOM killer is invoked if this working set can't be kept in memory.
+	The default value 0 disables it.
+
+/sys/kernel/debug/lru_gen
+-------------------------
+Reading shows the generations of each memcg. Writing accepts:
+
+	+ memcg_id node_id max_gen_nr [can_swap [force_scan]]
+	- memcg_id node_id min_gen_nr [swappiness [nr_to_reclaim]]
+
+The former creates max_gen_nr+1, the latter evicts generations less than or
+equal to min_gen_nr. /sys/kernel/debug/lru_gen_full has additional stats.
+
+Differences from upstream
+-------------------------
+1. There are no page table walks. This matches !CONFIG_LRU_GEN_WALKS_MMU
+   upstream, or a CPU that doesn't set the accessed bit in hardware. The aging
+   relies on the rmap and the spatial locality it finds.
+2. This kernel has no shadow entries in the swap cache. A compact shadow is kept
+   for each swap slot instead (4 bytes per slot) so that refaults of anon pages
+   can be compared with those of file pages. They aren't counted in
+   workingset_refault in /proc/vmstat, which only covers file pages.
+3. vm.anon_min_kbytes, vm.clean_low_kbytes, vm.clean_min_kbytes,
+   /sys/kernel/mm/vmscan/mem_boost_mode and
+   CONFIG_DIRECT_RECLAIM_FILE_PAGES_ONLY are honored.

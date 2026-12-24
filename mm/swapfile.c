@@ -90,6 +90,41 @@ static DEFINE_SPINLOCK(swap_avail_lock);
 
 struct swap_info_struct *swap_info[MAX_SWAPFILES];
 
+#ifdef CONFIG_LRU_GEN
+/* The caller must have the slot pinned by SWAP_HAS_CACHE. */
+u32 *lru_gen_swap_shadow(swp_entry_t entry)
+{
+	struct swap_info_struct *si = swap_info[swp_type(entry)];
+
+	/* the array is optional, see SYSCALL_DEFINE2(swapon) */
+	if (!si->lru_gen_shadow)
+		return NULL;
+
+	return si->lru_gen_shadow + swp_offset(entry);
+}
+
+static void lru_gen_swapon(struct swap_info_struct *si, unsigned long maxpages)
+{
+	si->lru_gen_shadow = vzalloc(maxpages * sizeof(u32));
+	if (!si->lru_gen_shadow)
+		pr_warn("swapon: no memory for anon refault detection\n");
+}
+
+static void lru_gen_swapoff(struct swap_info_struct *si)
+{
+	vfree(si->lru_gen_shadow);
+	si->lru_gen_shadow = NULL;
+}
+#else
+static inline void lru_gen_swapon(struct swap_info_struct *si, unsigned long maxpages)
+{
+}
+
+static inline void lru_gen_swapoff(struct swap_info_struct *si)
+{
+}
+#endif /* CONFIG_LRU_GEN */
+
 static DEFINE_MUTEX(swapon_mutex);
 
 static DECLARE_WAIT_QUEUE_HEAD(proc_poll_wait);
@@ -2656,6 +2691,7 @@ SYSCALL_DEFINE1(swapoff, const char __user *, specialfile)
 	vfree(swap_map);
 	kvfree(cluster_info);
 	kvfree(frontswap_map);
+	lru_gen_swapoff(p);
 	/* Destroy swap account information */
 	swap_cgroup_swapoff(p->type);
 	exit_swap_address_space(p->type);
@@ -3233,6 +3269,8 @@ SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
 	if (error)
 		goto bad_swap_unlock_inode;
 
+	lru_gen_swapon(p, maxpages);
+
 	nr_extents = setup_swap_map_and_extents(p, swap_header, swap_map,
 		cluster_info, maxpages, &span);
 	if (unlikely(nr_extents < 0)) {
@@ -3323,6 +3361,7 @@ bad_swap:
 	inode = NULL;
 	destroy_swap_extents(p);
 	swap_cgroup_swapoff(p->type);
+	lru_gen_swapoff(p);
 	spin_lock(&swap_lock);
 	p->swap_file = NULL;
 	p->flags = 0;

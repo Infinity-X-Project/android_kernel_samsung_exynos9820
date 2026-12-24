@@ -235,6 +235,9 @@ struct swap_info_struct {
 	unsigned int	max;		/* extent of the swap_map */
 	unsigned char *swap_map;	/* vmalloc'ed array of usage counts */
 	struct swap_cluster_info *cluster_info; /* cluster info. Only for SSD */
+#ifdef CONFIG_LRU_GEN
+	u32 *lru_gen_shadow;		/* vmalloc'ed array of anon shadows */
+#endif
 	struct swap_cluster_list free_clusters; /* free clusters list */
 	unsigned int lowest_bit;	/* index of first free in swap_map */
 	unsigned int highest_bit;	/* index of last free in swap_map */
@@ -306,6 +309,19 @@ struct vma_swap_readahead {
 void *workingset_eviction(struct address_space *mapping, struct page *page);
 void workingset_refault(struct page *page, void *shadow);
 void workingset_activation(struct page *page);
+#if defined(CONFIG_LRU_GEN) && defined(CONFIG_SWAP)
+u32 *lru_gen_swap_shadow(swp_entry_t entry);
+void lru_gen_swap_eviction(struct page *page, swp_entry_t entry);
+void lru_gen_swap_refault(swp_entry_t entry, struct page *page);
+#else
+static inline void lru_gen_swap_eviction(struct page *page, swp_entry_t entry)
+{
+}
+
+static inline void lru_gen_swap_refault(swp_entry_t entry, struct page *page)
+{
+}
+#endif
 void workingset_update_node(struct radix_tree_node *node, void *private);
 
 /* linux/mm/page_alloc.c */

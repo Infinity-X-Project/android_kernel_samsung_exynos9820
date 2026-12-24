@@ -993,6 +993,16 @@ void mem_cgroup_update_lru_size(struct lruvec *lruvec, enum lru_list lru,
 	mz = container_of(lruvec, struct mem_cgroup_per_node, lruvec);
 	lru_size = &mz->lru_zone_size[zid][lru];
 
+	/*
+	 * The multi-gen LRU batches the updates for promoted pages, and such a
+	 * page can be isolated before its batch is flushed. Therefore the sizes
+	 * are eventually consistent and can be transiently negative.
+	 */
+	if (IS_ENABLED(CONFIG_LRU_GEN)) {
+		WRITE_ONCE(*lru_size, *lru_size + nr_pages);
+		return;
+	}
+
 	if (nr_pages < 0)
 		*lru_size += nr_pages;
 
