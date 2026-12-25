@@ -235,7 +235,8 @@ static LIST_HEAD(LH_SUS_PATH_LOOP);
 static unsigned int susfs_path_rule_count;
 #define SUSFS_PATH_RULE_LIMIT 1024
 static void susfs_refresh_paths(struct work_struct *work);
-static DECLARE_DELAYED_WORK(susfs_path_refresh, susfs_refresh_paths);
+/* deferrable: refreshing the paths is not worth waking an idle CPU */
+static DECLARE_DEFERRABLE_WORK(susfs_path_refresh, susfs_refresh_paths);
 const struct qstr susfs_fake_qstr_name = QSTR_INIT("..5.u.S", 7); // used to re-test the dcache lookup, make sure you don't have file named like this!!
 
 void susfs_add_sus_path(void __user **user_info) {
