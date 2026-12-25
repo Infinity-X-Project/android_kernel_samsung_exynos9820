@@ -3872,6 +3872,15 @@ static int isolate_pages(struct lruvec *lruvec, struct scan_control *sc, int swa
 		type = get_type_to_scan(lruvec, swappiness, &tier);
 
 	for (i = !swappiness; i < ANON_AND_FILE; i++) {
+		/*
+		 * vm.clean_low_kbytes is best-effort: while anon has generations of
+		 * its own to evict, do not fall back to file until reclaim struggles.
+		 */
+		if (type == LRU_GEN_FILE && swappiness && sc->clean_below_low &&
+		    min_seq[LRU_GEN_ANON] < min_seq[LRU_GEN_FILE] &&
+		    !sc->anon_below_min && sc->priority > DEF_PRIORITY - 2)
+			break;
+
 		if (tier < 0)
 			tier = get_tier_idx(lruvec, type);
 
