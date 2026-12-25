@@ -1225,6 +1225,7 @@ queue_balance_callback(struct rq *rq,
 	rq->balance_callback = head;
 }
 
+extern void __balance_callbacks(struct rq *rq);
 extern void sched_ttwu_pending(void);
 
 #define rcu_dereference_check_sched_domain(p) \
@@ -1369,6 +1370,7 @@ static inline void unregister_sched_domain_sysctl(void)
 
 #else
 
+static inline void __balance_callbacks(struct rq *rq) { }
 static inline void sched_ttwu_pending(void) { }
 
 #endif /* CONFIG_SMP */
@@ -1567,7 +1569,7 @@ static inline void finish_lock_switch(struct rq *rq, struct task_struct *prev)
 	 * prev into current:
 	 */
 	spin_acquire(&rq->lock.dep_map, 0, 0, _THIS_IP_);
-
+	__balance_callbacks(rq);
 	raw_spin_unlock_irq(&rq->lock);
 }
 

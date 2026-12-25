@@ -2704,7 +2704,7 @@ static inline struct callback_head *splice_balance_callbacks(struct rq *rq)
 	return head;
 }
 
-static void __balance_callbacks(struct rq *rq)
+void __balance_callbacks(struct rq *rq)
 {
 	do_balance_callbacks(rq, splice_balance_callbacks(rq));
 }
@@ -2721,10 +2721,6 @@ static inline void balance_callbacks(struct rq *rq, struct callback_head *head)
 }
 
 #else
-
-static inline void __balance_callbacks(struct rq *rq)
-{
-}
 
 static inline struct callback_head *splice_balance_callbacks(struct rq *rq)
 {
