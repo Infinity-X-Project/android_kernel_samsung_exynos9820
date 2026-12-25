@@ -1737,6 +1737,7 @@ int fimc_is_sensor_open(struct fimc_is_device_sensor *device,
 	device->force_stop = 0;
 	device->early_buf_done_mode = 0;
 	device->ex_scenario = 0;
+	device->ex_mode = EX_NONE;
 	memset(&device->sensor_ctl, 0, sizeof(struct camera2_sensor_ctl));
 	memset(&device->lens_ctl, 0, sizeof(struct camera2_lens_ctl));
 	memset(&device->flash_ctl, 0, sizeof(struct camera2_flash_ctl));
