@@ -3140,7 +3140,8 @@ static struct page *get_pfn_page(unsigned long pfn, struct mem_cgroup *memcg,
 static bool inc_min_seq(struct lruvec *lruvec, int type, bool can_swap)
 {
 	int zone;
-	int remaining = MAX_LRU_BATCH;
+	/* direct reclaim can get here, so keep the irq-off sections short */
+	int remaining = MAX_LRU_BATCH / 8;
 	struct lru_gen_struct *lrugen = &lruvec->lrugen;
 	int new_gen, old_gen = lru_gen_from_seq(lrugen->min_seq[type]);
 
