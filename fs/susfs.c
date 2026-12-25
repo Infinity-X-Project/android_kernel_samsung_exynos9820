@@ -2010,6 +2010,7 @@ static struct delayed_work sdcard_cleanup_dwork;
 static void susfs_sdcard_cleanup_fn(struct work_struct *work)
 {
 	struct fsnotify_group *grp;
+	struct fsnotify_mark *mark;
 	struct inode *inode;
 
 	if (static_key_enabled(&susfs_is_sdcard_android_data_not_decrypted))
@@ -2020,6 +2021,10 @@ static void susfs_sdcard_cleanup_fn(struct work_struct *work)
 	grp = xchg(&g, NULL);
 	if (grp)
 		fsnotify_destroy_group(grp);
+
+	mark = xchg(&g_watch.mark, NULL);
+	if (mark)
+		fsnotify_put_mark(mark);
 
 	inode = xchg(&g_watch.inode, NULL);
 	if (inode)
@@ -2079,20 +2084,21 @@ static SUSFS_DECL_FSNOTIFY_OPS(susfs_handle_sdcard_inode_event)
 	return 0;
 }
 
+static void m_free(struct fsnotify_mark *m)
+{
+	kfree(m);
+}
+
 static const struct fsnotify_ops fsnotify_ops = {
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
+	.free_mark = m_free,
+#endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
 	.handle_inode_event = susfs_handle_sdcard_inode_event,
 #else
 	.handle_event = susfs_handle_sdcard_inode_event,
 #endif
 };
-
-static void __maybe_unused m_free(struct fsnotify_mark *m)
-{
-	if (m) {
-		kfree(m);
-	}
-}
 
 static int add_mark_on_inode(struct inode *inode, u32 mask,
 								struct fsnotify_mark **out)
