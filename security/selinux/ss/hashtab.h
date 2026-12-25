@@ -11,7 +11,19 @@
 #ifndef _SS_HASHTAB_H_
 #define _SS_HASHTAB_H_
 
+#include <linux/gfp.h>
+#include <linux/preempt.h>
+
 #define HASHTAB_MAX_NODES	0xffffffff
+
+/*
+ * KernelSU edits the live policy with policy_rwlock held for writing, where
+ * sleeping is not allowed. Loading a policy still uses GFP_KERNEL.
+ */
+static inline gfp_t ss_insert_gfp(void)
+{
+	return preemptible() ? GFP_KERNEL : GFP_ATOMIC;
+}
 
 struct hashtab_node {
 	void *key;
