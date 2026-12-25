@@ -4077,7 +4077,8 @@ static bool should_abort_scan(struct lruvec *lruvec, unsigned long seq,
 			continue;
 
 		wmark = current_is_kswapd() ? high_wmark_pages(zone) : low_wmark_pages(zone);
-		if (wmark > zone_page_state(zone, NR_FREE_PAGES))
+		/* free CMA pages do not help every allocation */
+		if (!zone_watermark_ok(zone, 0, wmark, sc->reclaim_idx, 0))
 			return false;
 	}
 
