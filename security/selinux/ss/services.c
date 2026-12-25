@@ -2151,6 +2151,10 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 	u32 seqno;
 	int rc = 0;
 	struct policy_file file = { data, len }, *fp = &file;
+#ifdef CONFIG_KSU_SUSFS
+	/* The slow path takes policy_rwlock, so ask before locking it. */
+	bool ksu_domain = susfs_is_current_ksu_domain();
+#endif
 
 	oldpolicydb = kzalloc(2 * sizeof(*oldpolicydb), GFP_KERNEL);
 	if (!oldpolicydb) {
@@ -2268,7 +2272,7 @@ int security_load_policy(struct selinux_state *state, void *data, size_t len)
 	state->ss->map.mapping = newmap.mapping;
 	state->ss->map.size = newmap.size;
 #ifdef CONFIG_KSU_SUSFS
-	if (susfs_is_current_ksu_domain())
+	if (ksu_domain)
 		seqno = state->ss->latest_granting;
 	else
 #endif
@@ -2919,6 +2923,10 @@ int security_set_bools(struct selinux_state *state, int len, int *values)
 	int i, rc;
 	int lenp, seqno = 0;
 	struct cond_node *cur;
+#ifdef CONFIG_KSU_SUSFS
+	/* The slow path takes policy_rwlock, so ask before locking it. */
+	bool ksu_domain = susfs_is_current_ksu_domain();
+#endif
 
 	write_lock_irq(&state->ss->policy_rwlock);
 
@@ -2953,7 +2961,7 @@ int security_set_bools(struct selinux_state *state, int len, int *values)
 	}
 
 #ifdef CONFIG_KSU_SUSFS
-	if (susfs_is_current_ksu_domain())
+	if (ksu_domain)
 		seqno = state->ss->latest_granting;
 	else
 #endif
