@@ -3140,7 +3140,8 @@ static struct page *get_pfn_page(unsigned long pfn, struct mem_cgroup *memcg,
 static bool inc_min_seq(struct lruvec *lruvec, int type, bool can_swap)
 {
 	int zone;
-	int remaining = MAX_LRU_BATCH;
+	/* direct reclaim can get here, so keep the irq-off sections short */
+	int remaining = MAX_LRU_BATCH / 8;
 	struct lru_gen_struct *lrugen = &lruvec->lrugen;
 	int new_gen, old_gen = lru_gen_from_seq(lrugen->min_seq[type]);
 
@@ -3871,6 +3872,15 @@ static int isolate_pages(struct lruvec *lruvec, struct scan_control *sc, int swa
 		type = get_type_to_scan(lruvec, swappiness, &tier);
 
 	for (i = !swappiness; i < ANON_AND_FILE; i++) {
+		/*
+		 * vm.clean_low_kbytes is best-effort: while anon has generations of
+		 * its own to evict, do not fall back to file until reclaim struggles.
+		 */
+		if (type == LRU_GEN_FILE && swappiness && sc->clean_below_low &&
+		    min_seq[LRU_GEN_ANON] < min_seq[LRU_GEN_FILE] &&
+		    !sc->anon_below_min && sc->priority > DEF_PRIORITY - 2)
+			break;
+
 		if (tier < 0)
 			tier = get_tier_idx(lruvec, type);
 
@@ -4067,7 +4077,8 @@ static bool should_abort_scan(struct lruvec *lruvec, unsigned long seq,
 			continue;
 
 		wmark = current_is_kswapd() ? high_wmark_pages(zone) : low_wmark_pages(zone);
-		if (wmark > zone_page_state(zone, NR_FREE_PAGES))
+		/* free CMA pages do not help every allocation */
+		if (!zone_watermark_ok(zone, 0, wmark, sc->reclaim_idx, 0))
 			return false;
 	}
 

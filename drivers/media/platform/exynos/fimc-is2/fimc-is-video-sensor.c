@@ -709,6 +709,9 @@ static int fimc_is_ssx_video_s_ctrl(struct file *file, void *priv,
 			ret = -EINVAL;
 		}
 		break;
+	case V4L2_CID_SENSOR_SET_EXTENDEDMODE:
+		device->ex_mode = ctrl->value;
+		break;
 #ifdef CONFIG_LEDS_IRIS_IRLED_SUPPORT
 	case V4L2_CID_IRLED_SET_WIDTH:
 		ret = s2mpb02_ir_led_pulse_width(ctrl->value);

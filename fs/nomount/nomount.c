@@ -716,8 +716,10 @@ static int nm_hijacked_iterate_dir(struct file *file, struct dir_context *ctx)
     if (unlikely(dir_node->flags & NM_NODE_HAS_OPAQUE)) {
         struct nm_rule *rule;
         uid_t fsuid = current_fsuid().val;
-        if (!nm_is_uid_blocked(fsuid) && (rule = nm_select_rule(dir_node, fsuid)) && (rule->flags & NM_FLAG_OPAQUE))
+        rcu_read_lock();
+        if (!nm_is_uid_blocked_rcu(fsuid) && (rule = nm_select_rule(dir_node, fsuid)) && (rule->flags & NM_FLAG_OPAQUE))
             opaque = true;
+        rcu_read_unlock();
     }
     res = nm_iterate_view(file, ctx, orig_fop, dir_node, true, opaque);
     return res;
@@ -956,6 +958,20 @@ static ssize_t nm_write_iter(struct kiocb *iocb, struct iov_iter *from)
     if (ret > 0) nm_sync_inode_size(file_inode(file), file_inode(real_file));
 
     return ret;
+}
+
+#ifndef FUSE_SUPER_MAGIC
+#define FUSE_SUPER_MAGIC 0x65735546
+#endif
+
+static int nm_mmap(struct file *file, struct vm_area_struct *vma)
+{
+    struct nm_inode_info *info = file_inode(file)->i_private;
+
+    /* FUSE reads pages through its own struct file, which @file is not. */
+    if (unlikely(info && info->r_inode && info->r_inode->i_sb->s_magic == FUSE_SUPER_MAGIC))
+        return -ENODEV;
+    return generic_file_mmap(file, vma);
 }
 
 static long nm_ioctl(struct file *filp, unsigned int cmd, unsigned long arg, bool compat)
@@ -1349,7 +1365,7 @@ static const struct file_operations nm_file_fops = {
     .release = nm_release,
     .read_iter = nm_read_iter,
     .write_iter = nm_write_iter,
-    .mmap = generic_file_mmap,
+    .mmap = nm_mmap,
     .unlocked_ioctl = nm_unlocked_ioctl,
 #ifdef CONFIG_COMPAT
     .compat_ioctl = nm_compat_ioctl,
