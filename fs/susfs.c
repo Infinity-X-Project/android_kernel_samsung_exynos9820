@@ -2231,8 +2231,9 @@ int susfs_handle_sys_reboot(int magic1, int magic2, unsigned int cmd, void __use
 	if (magic1 != 0xDEADBEEF)
 		return -EINVAL;
 
-	// If magic2 is susfs and current process is root
-	if (magic2 == SUSFS_MAGIC && current_uid().val == 0) {
+	// If magic2 is susfs and current process is root in the ksu domain
+	if (magic2 == SUSFS_MAGIC && current_uid().val == 0 &&
+	    susfs_is_current_ksu_domain()) {
 		switch (cmd) {
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 		case CMD_SUSFS_ADD_SUS_PATH:
