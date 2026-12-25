@@ -716,8 +716,10 @@ static int nm_hijacked_iterate_dir(struct file *file, struct dir_context *ctx)
     if (unlikely(dir_node->flags & NM_NODE_HAS_OPAQUE)) {
         struct nm_rule *rule;
         uid_t fsuid = current_fsuid().val;
-        if (!nm_is_uid_blocked(fsuid) && (rule = nm_select_rule(dir_node, fsuid)) && (rule->flags & NM_FLAG_OPAQUE))
+        rcu_read_lock();
+        if (!nm_is_uid_blocked_rcu(fsuid) && (rule = nm_select_rule(dir_node, fsuid)) && (rule->flags & NM_FLAG_OPAQUE))
             opaque = true;
+        rcu_read_unlock();
     }
     res = nm_iterate_view(file, ctx, orig_fop, dir_node, true, opaque);
     return res;
