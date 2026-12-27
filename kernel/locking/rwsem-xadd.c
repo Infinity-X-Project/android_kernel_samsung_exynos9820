@@ -90,6 +90,7 @@ void __init_rwsem(struct rw_semaphore *sem, const char *name,
 #ifdef CONFIG_RWSEM_SPIN_ON_OWNER
 	sem->owner = NULL;
 	osq_lock_init(&sem->osq);
+	sem->handoff = false;
 #endif
 }
 
@@ -104,6 +105,7 @@ struct rwsem_waiter {
 	struct list_head list;
 	struct task_struct *task;
 	enum rwsem_waiter_type type;
+	unsigned long timeout;
 };
 
 enum rwsem_wake_type {
@@ -111,6 +113,45 @@ enum rwsem_wake_type {
 	RWSEM_WAKE_READERS,	/* Wake readers only */
 	RWSEM_WAKE_READ_OWNED	/* Waker thread holds the read lock */
 };
+
+/*
+ * The first waiter competes with writers that spin on the lock, and with new
+ * writers that try the lock once before they sleep. Under contention these can
+ * steal the lock again and again. When the first waiter still can't get the
+ * lock after this time, it sets sem->handoff, and stealing stops until a waiter
+ * at the front of the queue got the lock.
+ */
+#define RWSEM_WAIT_TIMEOUT	DIV_ROUND_UP(HZ, 250)
+
+#ifdef CONFIG_RWSEM_SPIN_ON_OWNER
+static inline bool rwsem_handoff_pending(struct rw_semaphore *sem)
+{
+	return READ_ONCE(sem->handoff);
+}
+
+/* Must be called with the sem->wait_lock held. */
+static inline void rwsem_set_handoff(struct rw_semaphore *sem, bool handoff)
+{
+	if (sem->handoff != handoff)
+		WRITE_ONCE(sem->handoff, handoff);
+}
+#else
+static inline bool rwsem_handoff_pending(struct rw_semaphore *sem)
+{
+	return false;
+}
+
+static inline void rwsem_set_handoff(struct rw_semaphore *sem, bool handoff)
+{
+}
+#endif
+
+static inline bool rwsem_first_waiter(struct rw_semaphore *sem,
+				      struct rwsem_waiter *waiter)
+{
+	return list_first_entry(&sem->wait_list, struct rwsem_waiter,
+				list) == waiter;
+}
 
 /*
  * handle the lock release when processes blocked on it that can now run
@@ -171,8 +212,11 @@ static void __rwsem_mark_wake(struct rw_semaphore *sem,
 			 * reader grant.
 			 */
 			if (atomic_long_add_return(-adjustment, &sem->count) <
-			    RWSEM_WAITING_BIAS)
+			    RWSEM_WAITING_BIAS) {
+				if (time_after(jiffies, waiter->timeout))
+					rwsem_set_handoff(sem, true);
 				return;
+			}
 
 			/* Last active locker left. Retry waking readers. */
 			goto try_reader_grant;
@@ -184,6 +228,9 @@ static void __rwsem_mark_wake(struct rw_semaphore *sem,
 		 */
 		rwsem_set_reader_owned(sem);
 	}
+
+	/* The first waiter gets the lock now */
+	rwsem_set_handoff(sem, false);
 
 	/*
 	 * Grant an infinite number of read locks to the readers at the front
@@ -255,6 +302,7 @@ __rwsem_down_read_failed_common(struct rw_semaphore *sem, int state)
 
 	waiter.task = current;
 	waiter.type = RWSEM_WAITING_FOR_READ;
+	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
 
 	raw_spin_lock_irq(&sem->wait_lock);
 	if (list_empty(&sem->wait_list))
@@ -298,6 +346,8 @@ __rwsem_down_read_failed_common(struct rw_semaphore *sem, int state)
 	sec_debug_wtsk_clear_data();
 	return sem;
 out_nolock:
+	/* The next waiter requests the handoff again if it needs to */
+	rwsem_set_handoff(sem, false);
 	list_del(&waiter.list);
 	if (list_empty(&sem->wait_list))
 		atomic_long_add(-RWSEM_WAITING_BIAS, &sem->count);
@@ -326,12 +376,17 @@ EXPORT_SYMBOL(rwsem_down_read_failed_killable);
  * race conditions between checking the rwsem wait list and setting the
  * sem->count accordingly.
  */
-static inline bool rwsem_try_write_lock(long count, struct rw_semaphore *sem)
+static inline bool rwsem_try_write_lock(long count, struct rw_semaphore *sem,
+					struct rwsem_waiter *waiter)
 {
 	/*
 	 * Avoid trying to acquire write lock if count isn't RWSEM_WAITING_BIAS.
 	 */
 	if (count != RWSEM_WAITING_BIAS)
+		return false;
+
+	/* The lock is reserved for the first waiter. */
+	if (rwsem_handoff_pending(sem) && !rwsem_first_waiter(sem, waiter))
 		return false;
 
 	/*
@@ -344,6 +399,7 @@ static inline bool rwsem_try_write_lock(long count, struct rw_semaphore *sem)
 
 	if (atomic_long_cmpxchg_acquire(&sem->count, RWSEM_WAITING_BIAS, count)
 							== RWSEM_WAITING_BIAS) {
+		rwsem_set_handoff(sem, false);
 		rwsem_set_owner(sem);
 		return true;
 	}
@@ -381,7 +437,7 @@ static inline bool rwsem_can_spin_on_owner(struct rw_semaphore *sem)
 
 	BUILD_BUG_ON(!rwsem_has_anonymous_owner(RWSEM_OWNER_UNKNOWN));
 
-	if (need_resched())
+	if (need_resched() || rwsem_handoff_pending(sem))
 		return false;
 
 	rcu_read_lock();
@@ -460,9 +516,10 @@ static bool rwsem_optimistic_spin(struct rw_semaphore *sem)
 	 * lock whenever the owner changes. Spinning will be stopped when:
 	 *  1) the owning writer isn't running; or
 	 *  2) readers own the lock as we can't determine if they are
-	 *     actively running or not.
+	 *     actively running or not; or
+	 *  3) the lock is reserved for the first waiter.
 	 */
-	while (rwsem_spin_on_owner(sem)) {
+	while (rwsem_spin_on_owner(sem) && !rwsem_handoff_pending(sem)) {
 		/*
 		 * Try to acquire the lock
 		 */
@@ -539,6 +596,7 @@ __rwsem_down_write_failed_common(struct rw_semaphore *sem, int state)
 	 */
 	waiter.task = current;
 	waiter.type = RWSEM_WAITING_FOR_WRITE;
+	waiter.timeout = jiffies + RWSEM_WAIT_TIMEOUT;
 
 	raw_spin_lock_irq(&sem->wait_lock);
 
@@ -572,6 +630,16 @@ __rwsem_down_write_failed_common(struct rw_semaphore *sem, int state)
 			 * Reinitialize wake_q after use.
 			 */
 			wake_q_init(&wake_q);
+		} else if (count == RWSEM_WAITING_BIAS &&
+			   rwsem_handoff_pending(sem)) {
+			/*
+			 * The lock is free, but it is reserved for the first
+			 * waiter. The last unlock may have skipped the wakeup,
+			 * because it counted on this task to take the lock.
+			 */
+			__rwsem_mark_wake(sem, RWSEM_WAKE_ANY, &wake_q);
+			wake_up_q(&wake_q);
+			wake_q_init(&wake_q);
 		}
 
 	} else
@@ -581,7 +649,7 @@ __rwsem_down_write_failed_common(struct rw_semaphore *sem, int state)
 	sec_debug_wtsk_set_data(DTYPE_RWSEM, (void *)sem);
 	set_current_state(state);
 	while (true) {
-		if (rwsem_try_write_lock(count, sem))
+		if (rwsem_try_write_lock(count, sem, &waiter))
 			break;
 		raw_spin_unlock_irq(&sem->wait_lock);
 
@@ -592,6 +660,17 @@ __rwsem_down_write_failed_common(struct rw_semaphore *sem, int state)
 
 			schedule();
 			set_current_state(state);
+
+			/* Someone may have stolen the lock. Reserve it. */
+			count = atomic_long_read(&sem->count);
+			if ((count & RWSEM_ACTIVE_MASK) &&
+			    time_after(jiffies, waiter.timeout) &&
+			    !rwsem_handoff_pending(sem)) {
+				raw_spin_lock_irq(&sem->wait_lock);
+				if (rwsem_first_waiter(sem, &waiter))
+					rwsem_set_handoff(sem, true);
+				raw_spin_unlock_irq(&sem->wait_lock);
+			}
 		} while ((count = atomic_long_read(&sem->count)) & RWSEM_ACTIVE_MASK);
 
 		raw_spin_lock_irq(&sem->wait_lock);
@@ -607,6 +686,7 @@ out_nolock:
 	__set_current_state(TASK_RUNNING);
 	sec_debug_wtsk_clear_data();
 	raw_spin_lock_irq(&sem->wait_lock);
+	rwsem_set_handoff(sem, false);
 	list_del(&waiter.list);
 	if (list_empty(&sem->wait_list))
 		atomic_long_add(-RWSEM_WAITING_BIAS, &sem->count);

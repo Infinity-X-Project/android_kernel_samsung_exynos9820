@@ -38,6 +38,12 @@ struct rw_semaphore {
 	 * if the owner is running on the cpu.
 	 */
 	struct task_struct *owner;
+	/*
+	 * Set when the first waiter has waited for too long. Writers must not
+	 * steal the lock then. Protected by wait_lock, but spinners read it
+	 * without the lock.
+	 */
+	bool handoff;
 #endif
 #ifdef CONFIG_DEBUG_LOCK_ALLOC
 	struct lockdep_map	dep_map;
