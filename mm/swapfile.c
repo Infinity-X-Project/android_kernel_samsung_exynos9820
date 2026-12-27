@@ -1298,6 +1298,15 @@ static inline void swapcache_free_cluster(swp_entry_t entry)
 }
 #endif /* CONFIG_THP_SWAP */
 
+/*
+ * Drop the SWAP_HAS_CACHE pin that swapcache_prepare() took on @entry without
+ * adding a page to the swap cache.
+ */
+void swapcache_clear(swp_entry_t entry)
+{
+	swapcache_free(entry);
+}
+
 void put_swap_page(struct page *page, swp_entry_t entry)
 {
 	if (!PageTransHuge(page))
@@ -1375,6 +1384,18 @@ static int swap_swapcount(struct swap_info_struct *si, swp_entry_t entry)
 	count = swap_count(si->swap_map[offset]);
 	unlock_cluster_or_swap_info(si, ci);
 	return count;
+}
+
+/*
+ * The swap cache can be skipped when the device completes IO synchronously and
+ * the faulting pte holds the only reference to @entry.
+ */
+bool swap_can_skip_swapcache(swp_entry_t entry)
+{
+	struct swap_info_struct *si = __swap_info_get(entry);
+
+	return si && (si->flags & SWP_SYNCHRONOUS_IO) &&
+	       swap_swapcount(si, entry) == 1;
 }
 
 /*
@@ -3229,6 +3250,9 @@ SYSCALL_DEFINE2(swapon, const char __user *, specialfile, int, swap_flags)
 
 	if (bdi_cap_stable_pages_required(inode_to_bdi(inode)))
 		p->flags |= SWP_STABLE_WRITES;
+
+	if (bdi_cap_synchronous_io(inode_to_bdi(inode)))
+		p->flags |= SWP_SYNCHRONOUS_IO;
 
 	if (p->bdev && blk_queue_nonrot(bdev_get_queue(p->bdev))) {
 		int cpu;

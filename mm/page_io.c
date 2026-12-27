@@ -353,8 +353,9 @@ int swap_readpage(struct page *page, bool do_poll)
 	blk_qc_t qc;
 	struct gendisk *disk;
 	unsigned long pflags;
+	bool swapcache = PageSwapCache(page);
 
-	VM_BUG_ON_PAGE(!PageSwapCache(page), page);
+	VM_BUG_ON_PAGE(!swapcache && !do_poll, page);
 	VM_BUG_ON_PAGE(!PageLocked(page), page);
 	VM_BUG_ON_PAGE(PageUptodate(page), page);
 
@@ -415,8 +416,15 @@ int swap_readpage(struct page *page, bool do_poll)
 		if (!READ_ONCE(bio->bi_private))
 			break;
 
-		if (!blk_mq_poll(disk->queue, qc))
-			break;
+		if (!blk_mq_poll(disk->queue, qc)) {
+			/*
+			 * The IO holds no reference on the page. The swap cache
+			 * keeps it alive, otherwise wait for the completion.
+			 */
+			if (swapcache)
+				break;
+			io_schedule();
+		}
 	}
 	__set_current_state(TASK_RUNNING);
 	bio_put(bio);
