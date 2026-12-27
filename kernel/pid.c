@@ -495,6 +495,29 @@ struct pid *find_ge_pid(int nr, struct pid_namespace *ns)
 }
 
 /**
+ * pidfd_get_pid() - Get the pid that a pidfd refers to.
+ *
+ * @fd: file descriptor from pidfd_open(), clone() or clone3()
+ *
+ * Return: The pid with an elevated reference count, or an ERR_PTR().
+ */
+struct pid *pidfd_get_pid(unsigned int fd)
+{
+	struct fd f;
+	struct pid *pid = ERR_PTR(-EBADF);
+
+	f = fdget(fd);
+	if (!f.file)
+		return ERR_PTR(-EBADF);
+
+	if (f.file->f_op == &pidfd_fops)
+		pid = get_pid(f.file->private_data);
+
+	fdput(f);
+	return pid;
+}
+
+/**
  * pidfd_create() - Create a new pid file descriptor.
  *
  * @pid:  struct pid that the pidfd will reference
