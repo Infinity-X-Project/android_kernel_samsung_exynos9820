@@ -417,9 +417,12 @@ struct page *__read_swap_cache_async(swp_entry_t entry, gfp_t gfp_mask,
 			/*
 			 * We might race against get_swap_page() and stumble
 			 * across a SWAP_HAS_CACHE swap_map entry whose page
-			 * has not been brought into the swapcache yet.
+			 * has not been brought into the swapcache yet, or
+			 * against a fault that skips the swap cache. Sleep
+			 * instead of yielding, because the task that holds
+			 * the flag may have a lower priority than this one.
 			 */
-			cond_resched();
+			schedule_timeout_uninterruptible(1);
 			continue;
 		}
 		if (err) {		/* swp entry is obsolete ? */
